@@ -4,9 +4,11 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-Status: **DRAFT v5 (2026-12-22).** v5 adds the case for SAP at all (§3), a comparison with
-post-quantum Privacy Pools and Railgun-style pools (§4), PQ UX, DevX and cost (§9–§11), and
-an indistinguishability section (§7). Rows M and S are revised. Decisions are in §14 and open
+Status: **DRAFT v6 (2026-12-22).** v6 corrects v5's comparison after checking Railgun's and
+Privacy Pools' own docs and contracts: Privacy Pools v2 has private transfers (v5 said
+self-payment only); Railgun's contracts accept shields to another user (v5 said the payer must
+already be in the pool); "any wallet can pay" was false; v5 compared unlike flows and left out
+protocol fees and past-privacy exposure. §3, §4 and §11 are rewritten; decisions in §14, open
 questions in §13.
 
 **How figures are marked.** *measured* = a receipt in a named repository. *author's* = quoted
@@ -33,114 +35,166 @@ post-quantum pools exist, which §3–§4 argue.
 | `pq-stealth-scheme5-public` | Building on ERC-8441 without forking it; 1-byte channel memos at 26,961 gas. |
 | `kem-agi-4-privacy` (branch `claude/ethereum-crops-architecture-d2zzrs`) | Agile KEM suites + `spend_id` table (§10 of `erc/erc-agile-kem-suites.md`), delivery descriptor, `background/{spending,pq-privacy-kit,frame-transactions,stealth-addresses}.md`, `POST.md` (why a ciphertext is necessary), `railgun/` (PQ KEM swap measured on Railgun's own contracts), and the **on-chain census** used in §3.2. |
 | ethresear.ch 26495 (Nero_eth), 26490 (Martinalli), 26508 (Babel & Camenisch), all Dec 2026 | Hegota native PQ accounts: frame transactions (EIP-8141), protocol verifiers (ECDSA, leanSPHINCS), a keystore, one-transaction EOA migration (`0xef0101`, EIP-7851) or codeless keystore records (26508), `ecrecover` handling (EIP-8151/8565 or `r = 0`). Figures in §11. |
+| docs.railgun.org, docs.privacypools.com (read 2026-12-22) | Fees, trust model, assets, chains, PPOI, ASP, ragequit, Privacy Pools v2 transfers and notes (§4). Privacy Pools partly via a summary of its long docs file. |
 | Miers et al., "decomposing Zerocash and Zexe-style protocols for PQ…" v0.3.1, via `kem-agi-4-privacy/background/pq-privacy-kit.md` | Modules of a PQ pool; GordieHowe proof sizes (author's) used in §11. |
 
 ## 3. Why SAP at all
 
-### 3.1 The one thing only a ciphertext-to-stranger protocol does
+### 3.1 What problem SAP solves, precisely
 
-`kem-agi-4-privacy/POST.md` proves that a **one-pass anonymous payment to someone the payer
-has never talked to needs a ciphertext** under the receiver's key, on chain or delivered some
-other way. The three ways around it are: self-payment (Tornado Cash, Privacy Pools), an
-interactive invoice, or a pre-shared key (scheme5 channels). So the question is not "SAP or
-pools" in general. It is: **for payments that need a ciphertext to a stranger, where should
-the funds land?**
+`kem-agi-4-privacy/POST.md` shows that a **one-pass anonymous payment to someone the payer has
+never talked to needs a ciphertext** under the receiver's key, on chain or delivered some
+other way. The ways around it are self-payment (Tornado Cash style), an interactive invoice,
+or a pre-shared key (scheme5 channels).
 
-- **SAP:** at a fresh **ordinary account** that only the receiver controls.
-- **Railgun-style pool:** as a **note inside the pool**; the payer must already be inside.
+**Shielded pools need that ciphertext too, for every transfer to someone else.** Railgun and
+Privacy Pools v2 both carry encrypted notes to recipients (§4). So SAP is not the only
+protocol for paying strangers privately. The question is narrower:
 
-### 3.2 Who uses it today (measured, kem-agi census of 2026-11-26)
+> For a payment to a stranger, should the funds land in a fresh **ordinary account**
+> (SAP), or as a **note inside a pool** (Railgun, Privacy Pools v2)?
 
-| protocol | on-chain notifications | trend |
+Both hide the receiver. They differ on what else is hidden, who the payer must be, what the
+funds then depend on, and what they cost (§4).
+
+### 3.2 Who uses it today
+
+| protocol | measured usage | source and limits |
 |---|---|---|
-| ERC-5564 canonical announcer | **296** announcements in 748 days; 260 in the last 365 days; 156 of them in June 2026 | tiny, bursty |
-| Umbra | **25,556** announcements since May 2021: 867 (2021), 7,542 (2022), 8,079 (2023), 4,161 (2024), 3,886 (2025), 1,021 (2026 to 24 Nov) | declining since 2023 |
-| Railgun | **≤ 316,091** note ciphertexts since May 2022 (upper bound from the commitment tree), ~190 a day | an order of magnitude more than all SAP |
+| ERC-5564 canonical announcer | **296** announcements in 748 days; 260 in the last 365 days; 156 in June 2026 alone | kem-agi census 2026-11-26, Blockscout, **mainnet only** |
+| Umbra | **25,556** announcements since May 2021: 867 (2021), 7,542 (2022), 8,079 (2023), 4,161 (2024), 3,886 (2025), 1,021 (2026 to 24 Nov) | same; **mainnet only**, Umbra also runs on L2s, not counted |
+| Railgun | **≤ 316,091** note ciphertexts since May 2022, ~190 a day | same, one RPC node, upper bound; **mainnet only**, Railgun also runs on BSC, Polygon, Arbitrum |
+| Privacy Pools v2 | live on mainnet since 2026-09-01 (docs); **no usage figures found** | docs.privacypools.com |
 
-Source: `kem-agi-4-privacy/bench/results/2026-11-26-*.json`, one indexer (Blockscout) or one
-RPC node, mainnet only. Products that use stealth addresses **without** the canonical announcer
-(for example wallets that notify through their own servers) are not in these counts and are
-not measured here.
+Stealth-address products that notify through their own servers instead of the announcer are
+not in these counts. **Reading:** on-chain SAP usage is small and has fallen since 2023;
+Railgun's mainnet note count alone is ~12× all mainnet SAP announcements. The case for SAP
+cannot rest on traction. Phase 1 refreshes this census on L2s and asks wallet teams (Kohaku,
+SAP wallets) for demand before any spec text.
 
-**Honest reading:** on-chain SAP usage is small and falling. The case for this work cannot rest
-on current traction. It rests on §3.3–§3.4, and on the post-quantum transition changing the
-cost balance in SAP's favour (§11).
+### 3.3 What only SAP gives
 
-### 3.3 Use cases where SAP fits better than a pool
+These are the properties that remain after §4's comparison. Each must survive phase 1's
+review or be dropped.
 
-| use case | why SAP fits | why a pool fits worse |
+1. **Funds do not sit in a shared pool.** There is no pool contract whose single soundness
+   assumption guards everyone's coins. A Groth16 forgery, a verifier bug, or a CRQC breaking
+   the pairing setup drains a whole pool; for SAP the blast radius is per account.
+2. **No operator, setup or policy between the recipient and the funds.** No trusted setup, no
+   association-set provider whose root gates spending (Privacy Pools v2), no screening wait
+   (Railgun PPOI in supporting wallets), no admin role that can swap verifiers (Privacy Pools
+   v2 `UPGRADER_ROLE`, per its docs).
+3. **No protocol fee.** Railgun deducts 0.25% on shield and on unshield; SAP has no
+   percentage cost.
+4. **Any asset and any contract interaction**, because the recipient holds an ordinary
+   account. Pools support a fixed asset set (Railgun: ERC-20 and NFTs; Privacy Pools v2
+   mainnet: ETH and three yield-share tokens) and act on other contracts through adapters.
+5. **The payer needs no pool position.** A Privacy Pools v2 transfer requires the payer to
+   have deposited and been approved. Railgun's contracts accept a shield to another user's
+   0zk address, so Railgun shares this property, but its user docs describe only shielding
+   to oneself, and its post-quantum form needs a contract change (§4.3).
+6. **The fewest post-quantum dependencies of any option that pays strangers:** a KEM
+   (ERC-8441) and a PQ account (Hegota). No post-quantum proof system. Tornado-style pools need
+   no KEM, but they cannot pay a stranger.
+
+### 3.4 What SAP does not give, or does worse
+
+- **Privacy after receipt is gone.** The account's balance, the amount received and every
+  later spend are public. In a pool the funds stay private until withdrawn.
+- **Only the receiver is hidden.** The payer, amount, asset and time are public. A Railgun
+  shield to someone else has the same profile at payment time, but the funds then go private.
+- **Each account pays its own spend authorisation**, which is costly after a CRQC (§11), and
+  spending several accounts together links them.
+- **The sender's wallet must implement SAP**: registry lookup, KEM encapsulation, the
+  announcement. Only the funding step is an ordinary transfer. A pool payment equally needs
+  a pool-aware wallet, so this is a tie, but "any wallet can pay" is false.
+- **Token-only accounts need gas from somewhere** (§9), and whoever provides it can link them.
+
+### 3.5 Use cases, with the honest alternative
+
+| use case | SAP's advantage | best alternative and its advantage |
 |---|---|---|
-| **public donation / tip page, a name anyone can pay** (ENS, a profile) | any wallet, exchange withdrawal or contract pays a normal transfer + announcement | the payer must first shield into the pool, so most strangers will not |
-| **payroll, grants, airdrops, DAO payouts** to recipients who registered once | the payer's existing tooling sends ordinary transfers; recipients run no server | the payer's treasury must enter the pool, and payout tooling must speak the pool |
-| **non-fungible or unusual assets** (NFTs, positions, governance tokens, receipts from any contract) | the stealth address is an ordinary account, so any asset and any contract interaction works | pools support a fixed asset set and act through adapters |
-| **offline or cold recipients**; **wallets restored from seed** | everything is found by scanning, and the seed recovers every key (§8) | also works by scanning, but funds sit in the pool |
-| **recipients who must not depend on a proof system or an anonymity set** | no proof system, no trusted setup, no pool contract, no association-set policy | soundness of the proof system guards every pooled coin; a small pool is a small anonymity set |
-| **cheap receiving** | ≈ a transfer plus one announcement per payment (§11) | a private Railgun transfer alone costs 1.07–1.37M gas today (§11); shield and unshield not measured here |
+| public donation / tip page, name anyone can pay | payer needs no pool; funds land outside any pool; no fee | Railgun 0zk address: funds go private on arrival (if wallets support shielding to others) |
+| payroll, grants, airdrops, DAO payouts | treasury tooling sends ordinary transfers; recipients may hold any asset | pool: recipients' balances stay private; the treasury must use the pool |
+| receiving NFTs, positions, governance or arbitrary tokens | any asset, ordinary account | Railgun supports NFTs; pools do not cover arbitrary contract state |
+| recipients who must not depend on a pool's proof system, setup, operator or fees | per-account risk, no operator, no fee | none comparable |
+| paying a stranger while also hiding the payer | **compose**: withdraw from a pool **to a stealth address** hides both ends (amount public at withdrawal) | a private in-pool transfer hides payer, receiver and amount, if the receiver is in the pool |
+| strangers pay me, then I want pooled privacy | **compose**: receive by SAP, sweep into a pool (pays the pool's entry fee and costs) | receive directly into the pool |
+| merchants and exchanges with invoices | — (wrong tool) | per-order addresses, no ciphertext |
+| repeated payments between two parties | — | scheme5 channel memos |
 
-### 3.4 Where SAP is the wrong tool
+### 3.6 The position the ERC should take
 
-- **Merchants, exchanges, payment processors:** they are online and issue invoices, so
-  per-order addresses (BIP32-style) need no ciphertext and no scanning (`POST.md`).
-- **Hiding the sender or the amount:** SAP hides only the receiver. Sender, amount and timing
-  stay public. Use a pool.
-- **Repeated payments between the same two parties:** scheme5 channels (1-byte memos) beat
-  per-payment ciphertexts.
-- **Holding and spending often after a CRQC:** every stealth account pays its own PQ spend
-  authorisation (§11), so the intended pattern is **receive, then sweep** into a PQ main
-  account or a pool.
+SAP is the **ordinary-account endpoint** of private payments: the way a stranger's payment, or
+a pool's withdrawal, reaches an account that does not depend on any pool. It complements pools
+rather than competing with them, and a post-quantum stealth address is what makes a pool's
+post-quantum **withdrawal to a fresh address** possible without reusing an address. That last
+point is the strongest motivation found so far and must be checked in phase 1: whether Privacy
+Pools v2 or Railgun wallets already withdraw to ERC-5564 stealth addresses.
 
-### 3.5 Benefits, stated as claims the plan must defend
+## 4. Comparison: SAP vs Tornado-style pools vs shielded pools with transfers
 
-1. **Payer needs nothing new** beyond reading the registry and calling the announcer.
-2. **Funds land in an ordinary account**, composable with everything on Ethereum.
-3. **Fewest post-quantum dependencies:** a KEM (done: ERC-8441) and a PQ account (Hegota). No
-   PQ proof system, which is the largest open cost for pools (§4.2, §11).
-4. **Cheapest PQ receive path** among private-receiving options (§11).
-5. **Composes with pools:** SAP is a good way *into* a pool for funds sent by strangers. The
-   recipient sweeps a stealth account into a pool, which also fixes consolidation linking.
+Four families, each in its classical form today and its post-quantum form:
+- **SAP**: ERC-5564 scheme 1 / Umbra today; ERC-8441 + this plan's spending rows (PQ).
+- **Tornado-style pools** (Tornado Cash; Privacy Pools v1-style deposit-and-withdraw): no
+  transfers between users.
+- **Railgun**: shielded pool with private transfers, Groth16, BabyJubJub spend keys, Ed25519
+  viewing keys, 0.25% shield and unshield deductions, optional PPOI screening.
+- **Privacy Pools v2** (0xbow, live 2026-09-01): shielded pool with private transfers,
+  Groth16, discoverable notes encrypted to a registered X25519 viewing key or delivered out of
+  band, an association-set provider (operated by 0xbow) whose root gates transacting, and a
+  public `ragequit` escape.
 
-Each of these gets a section in the ERC's Motivation and a measured figure in phase 5, or it
-is dropped.
+Sources: Railgun and Privacy Pools v2 facts from their docs (docs.railgun.org,
+docs.privacypools.com, read 2026-12-22; Privacy Pools partly through a summary of its long
+docs file, so second-hand where marked in the session notes); Railgun contract details and
+measurements from `kem-agi-4-privacy/railgun/`.
 
-## 4. SAP vs post-quantum Privacy Pools vs post-quantum Railgun-style pools
+### 4.1 Flows
 
-### 4.1 What each hides and needs
+| flow | SAP | Tornado-style | Railgun | Privacy Pools v2 |
+|---|---|---|---|---|
+| **stranger pays recipient** | SAP-aware wallet transfers to a stealth address + announces | not possible (no transfers) | shield to the recipient's 0zk address (supported by the contracts; not described in the docs; wallet support unknown) | payer must first deposit and be approved, then transfer in-pool |
+| what that payment reveals | payer, amount, asset, time; the stealth address is marked by the announcement | — | payer, amount, token, time at the shield | the deposit is public; the transfer hides payer, recipient and amount |
+| **recipient holds funds** | public balance in an ordinary account | private note | private note | private note |
+| **recipient spends to a public counterparty** | ordinary transaction (PQ: after the claim, §6) | withdraw with a proof | unshield, 0.25% deduction | withdraw with a proof; amount public; ASP root must match |
+| **recipient consolidates many payments** | links the accounts unless swept into a pool separately | n/a | private inside the pool | private inside the pool |
+| **payer hidden** | no | yes (deposit unlinked from withdrawal) | if paying from inside the pool | if paying from inside the pool |
 
-| | **PQ SAP** (this plan) | **PQ Privacy Pools / Tornado-style** | **PQ Railgun-style pool** |
-|---|---|---|---|
-| payment model | stranger pays a fresh ordinary account | **self-payment only**: deposit, later withdraw to a fresh address | private transfers between users inside the pool |
-| hides | **receiver** | the deposit → withdrawal link | sender, receiver, amount (inside the pool) |
-| reveals | sender, amount, timing, the announcement; consolidation links accounts | deposit and withdrawal amounts and times; anonymity set = the pool (or association set) | shield and unshield; set = the pool |
-| ciphertext on chain | per payment (KEM) | **none** | per output (KEM in the note memo) |
-| PQ pieces to replace | KEM ✅ (ERC-8441), spend authorisation (this repo), registry key | **proof system** (Groth16 → hash-based / STARK), withdrawal account (Hegota) | KEM (measured +30,271 gas per output for ML-KEM-768 hybrid), **proof system**, spend signature (BabyJubJub EdDSA → PQ), address format (17,420 characters with a suite list, 177 with a commitment) |
-| what a CRQC breaks if not migrated | `0x01`: funds. Row M after migration: privacy only, and only if the KEM also breaks | **proof soundness → every coin in the pool** | proof soundness and BabyJubJub → every coin in the pool |
-| a KEM break alone costs | privacy of past payments | nothing (no KEM) | privacy of past notes (funds safe; kem-agi Railgun scenario 5) |
-| per-user spend-key rotation | per account (N transactions) | n/a (note secrets) | one key for all notes |
-| payer requirements | any wallet | the payer is the recipient | payer must be shielded |
-| recipient gets | ordinary account | ordinary account (after withdraw) | pool balance |
+### 4.2 Trust, policy and risk
 
-### 4.2 The structural trade
+| | SAP | Tornado-style | Railgun | Privacy Pools v2 |
+|---|---|---|---|---|
+| trusted setup | none | Groth16 ceremony | Groth16 MPC ceremony (Perpetual Powers of Tau), new one per circuit upgrade | Groth16 phase-2 ceremony per circuit (details not found) |
+| operator / policy | none | none (Tornado) | optional PPOI list providers; supporting wallets impose a 1-hour unshield-only standby on new shields | ASP run by 0xbow; transact proofs must match the latest root exactly; ragequit as public exit |
+| admin keys | none in the protocol | — | not examined | `UPGRADER_ROLE` can swap any verifier (docs) |
+| funds at risk from one bug or forgery | one account | the whole pool | the whole pool | the whole pool |
+| protocol fee | none | relayer fees | 0.25% shield, 0.25% unshield; broadcaster ~10% of gas (optional) | no base-pool fee found; relayer fixed fee |
+| assets | anything an account can hold | fixed per pool | ERC-20 and NFTs | mainnet: ETH and three yield-share tokens |
+| chains (docs) | any EVM chain with the announcer and registry | — | Ethereum, BSC, Polygon, Arbitrum | Ethereum, BNB Chain, Citrea |
 
-- **Pools amortise spend authorisation** across all notes in one proof, and will aggregate
-  proofs across a block. SAP pays one PQ authorisation **per account**.
-- **SAP needs no proof system.** Post-quantum pools need a hash-based proof that is large today
-  (GordieHowe, stand-in circuit: 55.5 KiB without the signature, 123.9 KiB with ML-DSA-44
-  inside, author's) until block-level aggregation (projected 7.4–9.0 KiB per payment, not
-  built).
-- **They compose rather than compete:** stranger → SAP account → sweep into a pool gives the
-  stranger-payment property *and* pooled spending. The plan treats "sweep into a pool" as a
-  first-class spend (§9).
+### 4.3 Post-quantum exposure and migration
 
-### 4.3 Decision guide for the ERC's Motivation
+| | SAP | Tornado-style | Railgun | Privacy Pools v2 |
+|---|---|---|---|---|
+| **past privacy after a CRQC** ("harvest now") | scheme 1 / Umbra: every stored announcement reveals its receiver. ERC-8441: protected | protected: no ciphertexts stored, and Groth16 proofs reveal nothing | every stored note ciphertext (≤ 316,091 on mainnet) opens: amounts, tokens, owners | discoverable notes (X25519, on chain) open; out-of-band notes are not on chain |
+| **funds after a CRQC, if not migrated** | scheme 1: unspent accounts stealable (the KEM is ECDH too). ERC-8441: stealable once the account's key is exposed | pairing setup broken → proofs forged → whole pool | proofs forged and BabyJubJub keys → whole pool | proofs forged → whole pool; ragequit owner keys are secp256k1 |
+| **post-quantum pieces to replace** | KEM ✅ (ERC-8441 draft); spending (this plan, needs Hegota); registry key | proof system | KEM in the memo (measured: +30,271 gas, +1,120 B per output, no circuit change); shield-to-others needs a contract change; proof system; spend signature inside the circuit; address format (17,420 characters with a suite list, 177 with a commitment) | X25519 notes → PQ KEM; proof system; owner and relayer accounts |
+| **hardest piece** | the per-account spend authorisation (§6) | a PQ proof system | a PQ proof system plus in-circuit PQ signature | a PQ proof system |
+| stated PQ plan (docs) | this work | — | none found | none found |
 
-| situation | use |
-|---|---|
-| anyone may pay me, without coordination, any asset | SAP |
-| I want to hide what I spend, from whom, and how much | a pool |
-| I am withdrawing my own funds to a fresh address | Privacy Pools (no SAP needed) |
-| two parties paying each other repeatedly | scheme5 channel memos |
-| an online merchant with invoices | per-order addresses, no SAP |
-| strangers pay me and I then want pooled privacy | SAP, then sweep into a pool |
+### 4.4 What the comparison says
+
+- **For privacy of the funds after receipt, pools win.** SAP hides only who received.
+- **For independence of the funds, SAP wins**: no shared soundness assumption, operator,
+  setup, fee or admin role between a recipient and their money.
+- **On post-quantum migration, SAP is the closest to done.** Its KEM exists and its spending
+  needs only a PQ account. Every pool needs a post-quantum proof system, which nobody has
+  deployed, and until then a CRQC drains whole pools rather than single accounts.
+- **On past privacy, Tornado-style pools are the only fully protected design today.** SAP
+  becomes protected for new payments with ERC-8441. Railgun and Privacy Pools v2 transfers
+  store classical ciphertexts now.
+- **They compose:** pool → stealth address withdrawals, and stealth address → pool sweeps.
 
 ## 5. Design frame (carried from v4)
 
@@ -246,7 +300,7 @@ stealth accounts; never fund several claims from one source.
 | actor | step | what they do | change vs today |
 |---|---|---|---|
 | recipient | setup | one ERC-6538 entry: suites + `spend_id`s; the account that writes it must already have a PQ key | spending key reused; no extra registration |
-| sender | pay | look up entry, pay an ordinary address, announce | **none** |
+| sender | pay | SAP-aware wallet: look up entry, encapsulate, pay an ordinary address, announce | none vs today's SAP; the wallet must implement SAP |
 | recipient / delegated scanner | scan | decapsulate, view tag, compare address | **none** |
 | recipient | claim | one canonical migration transaction, through a private route once a CRQC is feared | new, automatic in the wallet |
 | recipient | sweep / spend | later, separate leanSPHINCS transaction to a PQ main account or a pool | new; ~6.7 kB per transaction |
@@ -300,25 +354,31 @@ What hurts:
 
 ## 11. Cost
 
-| step | classical SAP (ERC-5564 scheme 1) | PQ SAP (ERC-8441 + Row M) | PQ SAP Row S | Railgun-style pool | Privacy Pools |
-|---|---|---|---|---|---|
-| register | 115,310 for 66 B (scheme3's all-nonzero baseline, Prague) | 1,240,211 for ERC-8441's 1,634 B (measured, Prague); agile-suites entry 9,996,612 for 2,825 B or 129,593 for a 31-byte commitment (measured, bogota, state gas dominates) | + `t1 ‖ t0` ≈ 4.4 KB unless derived elsewhere (estimate) | address, no registry | n/a |
-| pay / receive | 28,313 announcement (measured, Prague) | 88,440 announcement; 130,440 announce + fund + spend (measured, Prague) | same as Row M | transfer 1,069,469 (Osaka) / 1,368,409 (bogota) today (measured, kem-agi) + 30,271 per output for ML-KEM-768 + the PQ proof | deposit: not measured here |
-| first spend | ECDSA transfer | **claim: unmeasured.** Floor ≥ one leanSPHINCS transaction (~290k, author's) plus a keystore write | Spirit verifier: millions (reference §7; Kohaku hybrid 4.9–8.4M, author's) | proof: 55.5–123.9 KiB → ~3.6–8.1M gas of calldata alone at 64 gas/byte (estimate) before aggregation; 7.4–9.0 KiB per payment aggregated → ~0.48–0.59M (estimate, aggregation not built) | similar proof sizes for the withdrawal; today ETH pools paid relayers 224.5 ETH for 3.35 ETH of gas over 30 days (author's, kem-agi) |
-| later spends | ECDSA | ≥ ~290k per leanSPHINCS transaction (author's) | as above | as above | n/a |
-| comparison anchors | — | WOTS hash-based account 73,481 per transfer vs 27,382 ECDSA (author's, kem-agi frames); two-key SLH-DSA migration via a Solidity verifier 4,078,112 (measured by the 26490 author, unaudited) | — | — | — |
+Compare the **same flow** across designs. Every cell says *measured*, *author's*, *estimate*
+or *unmeasured*, and forks differ between sources, so columns are not directly comparable.
 
-**Reading.** After a CRQC, every private-payment design pays for PQ authorisation. SAP pays it
-**per account, once, with no proof system**, while pools pay a large proof per transaction until
-aggregation exists. For receive-then-sweep, SAP should be the cheaper path. That is the claim
-phase 5 must measure, not assume.
+| flow | SAP classical | SAP PQ (ERC-8441 + Row M) | Railgun today | Privacy Pools v2 today |
+|---|---|---|---|---|
+| recipient setup | 66 B entry, 115,310 (measured, Prague, scheme3 baseline) | ERC-8441 entry 1,240,211 (measured, Prague); agile-suites entry 9,996,612 for 2,825 B, or 129,593 for a 31-byte commitment (measured, bogota) | none on chain (address off chain) | Keystore registration for discoverable notes: unmeasured here |
+| stranger pays | 28,313 announcement (measured, Prague) + the transfer | 88,440 announcement (measured, Prague) + the transfer | shield to another user: unmeasured; **0.25% of the amount** | payer must already be in the pool: deposit + transfer, unmeasured here |
+| recipient's first spend | ECDSA transfer | claim (canonical migration transaction): **unmeasured**, floor ≥ one leanSPHINCS transaction, ~290k (author's) | unshield: proof transaction (a private transfer is 1,069,469 Osaka / 1,368,409 bogota, measured by kem-agi) + **0.25%** | withdrawal: proof transaction, unmeasured here; relayer fee optional |
+| later spends | ECDSA | ≥ ~290k per leanSPHINCS transaction (author's) | private transfer as above; no protocol fee | in-pool transfer, unmeasured |
+| post-quantum delta | — | the claim and leanSPHINCS spends above | KEM: +30,271 gas per output (measured). **PQ proof: unknown.** Calldata only, if a proof of GordieHowe's stand-in size (55.5–123.9 KiB, author's, Zcash-style circuit, not Railgun's) were posted at today's EIP-7623 floor of 40 gas per byte: ~2.3–5.1M (estimate), before verification compute and before any aggregation | same unknown PQ proof cost; no KEM cost for deposits, a KEM cost for discoverable notes |
 
-## 12. Phases (v5)
+Points that matter more than the gas:
+- **Percentage fees dominate pool costs for large amounts.** 0.25% in and 0.25% out of
+  Railgun is 0.5% round trip; SAP has none.
+- **Pools have no post-quantum proof cost to quote yet.** Every pool's PQ figure above is a
+  placeholder for a proof system that is not deployed.
+- **SAP's PQ cost is per account and paid once** if the recipient sweeps; its open number is
+  the claim transaction, which phase 5 measures.
+
+## 12. Phases (v6)
 
 | # | phase | output | exit criterion |
 |---|---|---|---|
 | 0 | plan | this file; Q-O, Q-P, Q-U answered | decisions recorded |
-| 1 | motivation | `docs/why-sap.md` from §3–§4 with every figure sourced; a census refresh (ERC-5564, Umbra, Railgun) and, if reachable, Privacy Pools deposit/withdraw gas | reviewed by the repo owner before any spec text |
+| 1 | motivation | `docs/why-sap.md` from §3–§4, every figure sourced; census refresh including L2s; Privacy Pools v2 and Railgun gas for the §11 flows (deposit, shield to another user, withdraw, unshield); whether their wallets withdraw to stealth addresses; demand from wallet teams | reviewed by the repo owner before any spec text |
 | 2 | scaffold | Cargo workspace; shared crates from scheme3 (`check_shared.py`); local chain with frame transactions (kem-agi devnode at bogota, or a Hegota devnet) | a frame transaction runs locally |
 | 3 | spec | `spec/ERC-SSSS-pq-spending.md` as a §10.3 extension of the agile-suites profile: Motivation from phase 1; Row M; Row S (experimental); §7 wallet rules; migration; rotation/recovery; Security (KEM dependence, exposure window, cutoff ask, S14–S17) | every MUST has a vector row, a test, or a named reason |
 | 4 | Row M prototype | per-account key derivation; canonical claim transaction; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key |
@@ -327,11 +387,13 @@ phase 5 must measure, not assume.
 | 7 | Row S | port `pqsa-spirit` + spending; Spirit verifier contract (Track R); Track D behind its soundness check; draft the shared-`rho` convention as a separate note | sign, then PROOF-frame verify on the local chain |
 | 8 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test |
 
-## 13. Open questions (v5)
+## 13. Open questions (v6)
 
-Q-U. **Is §3's case strong enough to proceed?** The census shows small, falling on-chain SAP
-     use. Default: proceed, with the ERC's Motivation built on §3.3–§3.5 and phase 5's
-     measured costs; revisit if phase 5 shows pools cheaper for receive-then-sweep.
+Q-U. **Is §3's case strong enough to proceed?** On-chain SAP use is small and falling, and
+     pools now also pay strangers. The remaining case is §3.3 (funds outside any pool, fewest
+     PQ dependencies, composition as the pool's withdrawal endpoint). Default: proceed only if
+     phase 1 confirms demand (wallet teams, L2 census) and the withdrawal-to-stealth-address
+     use in Privacy Pools v2 or Railgun wallets; otherwise narrow the ERC to that composition.
 
 Q-O. **Row M: new `spend_id` or a revision of kem-agi's `0x02`?** Default: propose Row M as
      `0x03` and suggest retiring `0x02`.
