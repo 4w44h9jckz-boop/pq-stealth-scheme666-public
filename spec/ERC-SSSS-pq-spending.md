@@ -13,10 +13,10 @@ requires: 5564, 6538, 8141
 
 > **First draft, not for review yet.** This specification ships with a prototype
 > (`crates/spending`), a simulated chain, and vectors from an independent generator. It sits
-> on base-layer designs that are drafts: EIP-8141 frame transactions, a protocol keystore,
-> and the ethresear.ch account proposals 26495, 26490 and 26508. Text marked **[open]**
-> depends on a question in `PLAN.md` §13 (branch `PLAN`). Values marked **[placeholder]**
-> are stand-ins until that base layer fixes them.
+> on base-layer designs that are drafts: EIP-8141 frame transactions and their set-key
+> operation, EIP-8288 aggregation, and the ethresear.ch account proposals 26495, 26490 and
+> 26508. Text marked **[open]** depends on a question in `PLAN.md` §13 (branch `PLAN`).
+> Values marked **[placeholder]** are stand-ins until that base layer fixes them.
 
 ## Abstract
 
@@ -81,10 +81,10 @@ interpreted as described in RFC 2119 and RFC 8174.
 | id | assumption | where it comes from |
 |---|---|---|
 | A1 | Frame transactions carry PROOF frames that verifiers check over one signature hash, then VERIFY, then SENDER frames. The account pays the fee from its own balance. | EIP-8141 |
-| A2 | An existing EOA can **install** a post-quantum key `(verifier, pk)` in one transaction authorised by its secp256k1 key. After that, ECDSA no longer authorises it. | 26508 `setKey`, or 26495 / 26490 keystore row plus `0xef0101` delegation **[open: Q-P]** |
-| A3 | The install takes a proof of possession by the new key over the same signature hash. | 26495 canonical migration transaction |
+| A2 | An existing EOA can **install** a post-quantum key `(verifier, pk)` in one transaction authorised by its secp256k1 key. After that, ECDSA no longer authorises it. | EIP-8141's set-key operation (`SET_KEY_SELECTOR`, in the Draft as of 2026-12-22): it stores the key in the account and writes `0xef0101 ‖ DEFAULT_ACCOUNT`. Earlier forms: 26508 `setKey`, 26495 / 26490 keystore row plus `0xef0101`. |
+| A3 | The install takes a proof of possession by the new key over the same signature hash. | EIP-8141 set-key, step 3 (the transaction must prove the new key); its Example 1d is this ERC's claim transaction |
 | A4 | **After any cutoff of ECDSA, A2 stays available to an account whose key has never been seen**: nonce 0, no code, no installed key. | **Not yet proposed.** Required for Row M after a cutoff; see Security Considerations. |
-| A5 | (Row Z) A codeless account's address is `keccak256(0x50 ‖ verifier ‖ pk)[12:]`, and its first transaction reveals `pk` and is checked by `verifier`. | 26508 |
+| A5 | (Row Z) A codeless account's address is `keccak256(0x50 ‖ verifier ‖ pk)[12:]`, and its first transaction reveals `pk` and is checked by `verifier`. | 26508, a proposal. **[open: Q-Z]** EIP-8141 (Draft, 2026-12-22) has no such address. It derives a keyed account born without ECDSA by `CREATE2` through the EIP-7997 factory, from an initcode that stores `verifier ‖ len(pk) ‖ pk`, and that account's first transaction is not eligible for the public mempool. |
 | A6 | (Row Z) A verifier `ZK_CLAIM_VERIFIER` checks Section 4.3's statement. | **[open: Q-X]** Target: an EIP-8288 leanSTARK dependency (`LEANSTARK_SCHEME`, reserved in its draft), or a leanPCS statement (draft EIP, `LEANPCS_SCHEME`); phase 7 |
 
 A wallet MUST NOT pay or claim under a row whose assumptions the chain does not meet.
@@ -155,8 +155,10 @@ independent time (Section 5).
 
 ### 4. Row Z: zero-knowledge claim (`spend_id 0xf4`, experimental)
 
-Experimental, in the profile's `0xf0`–`0xfe` range, until A6 exists. Implementations MUST NOT
-pay under `0xf4` on a chain without `ZK_CLAIM_VERIFIER`.
+Experimental, in the profile's `0xf0`–`0xfe` range, until A6 exists. As the profile requires
+for that range (its Section 10.2), `0xf4` MUST NOT appear in a receiver's list on a public
+network, and a sender MUST NOT pay under it there. Implementations MUST NOT pay under `0xf4` on
+any chain without `ZK_CLAIM_VERIFIER`. A public deployment takes a final `spend_id`.
 
 #### 4.1 Keys
 
@@ -180,6 +182,11 @@ address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]
 
 `ZK_CLAIM_VERIFIER` is **[placeholder]** `0x00000000000000000000000000000000000050f4` (20 bytes). The scanner's match rule is the profile's: the derived
 address equals `stealthAddress`.
+
+**[open: Q-Z]** This is 26508's address form. EIP-8141's draft has no such form; its account
+born without ECDSA has a `CREATE2` address from an initcode that stores
+`ZK_CLAIM_VERIFIER ‖ len ‖ acct_commit` (A5). Either form commits to `acct_commit` and the
+verifier, so the rest of this section is unchanged.
 
 #### 4.3 Claim
 

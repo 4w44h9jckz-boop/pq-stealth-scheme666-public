@@ -10,6 +10,9 @@
 //! - [`TxBody::sighash`] is a placeholder hash over the body, **not** EIP-8141's signature hash.
 //! - [`VerifierId`] values are placeholders for the protocol's verifier identifiers.
 //! - [`Installer`] abstracts over the two key-installation designs (open question Q-P).
+//!   EIP-8141's draft (2026-12-22) now has a set-key operation that stores the key in the
+//!   account and writes `0xef0101 ‖ DEFAULT_ACCOUNT`; [`Installer::KeystoreDelegation`]
+//!   models its effect.
 //!
 //! [`migration_tx`] is the one function that builds the canonical migration transaction, for
 //! an ordinary EOA and for a Row M stealth account alike: a claim is that transaction, with

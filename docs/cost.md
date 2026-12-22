@@ -16,8 +16,8 @@ standing in for leanSPHINCS:
 | Row M claim | ECDSA 65 B + PQ public key 32 B + PQ signature 7,856 B | **7,953** |
 | sweep or later spend | PQ public key 32 B + PQ signature 7,856 B | **7,888** |
 
-leanSPHINCS is quoted at about 6.7 kB per signature (26490, author's). Replace these rows when
-an implementation exists. Gas is not modelled by the simulated chain.
+EIP-8141 fixes leanSPHINCS at a 40-byte key and a 6,772-byte signature. Replace these rows
+when an implementation exists. Gas is not modelled by the simulated chain.
 
 ## With EIP-8288 (aggregation)
 
@@ -32,18 +32,23 @@ of them. The transaction pays fixed charges in place of verification and signatu
   execution;
 - 30,000 per dependency as intrinsic gas (`dependency_proof_gas`).
 
+The "in the clear" column is EIP-8141 without aggregation (Draft, master read 2026-12-22): its
+native `LEANSPHINCS_VERIFIER` costs 23,500 gas for a 6,772-byte signature, and the calldata
+floor is 48 gas per byte for a protocol verifier's proof and 64 for every other frame byte. A
+signature's bytes at the floor (325,056) outweigh its verification, so the floor binds.
+
 The table comes from `tools/cost_estimates.py`, which states every input. `--check` holds this
 file to it. Every cell is an *estimate* of the authorisation component only. It leaves out
 the base cost, the key install, transfers and pool state.
 
-| authorisation component | in the clear today (estimate) | under EIP-8288 (estimate) |
+| authorisation component | EIP-8141, in the clear (estimate) | with EIP-8288 aggregation (estimate) |
 |---|---|---|
-| one leanSPHINCS signature | 230,000–320,000 | 6,000–36,840 |
-| Row M claim (ECDSA once + leanSPHINCS proof of possession) | 233,000–325,600 | 9,000–42,440 |
-| Row M sweep or later spend (one leanSPHINCS signature) | 230,000–320,000 | 6,000–36,840 |
-| Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 5,472,880–21,291,520 (calldata only for the STARK; its verification is 'many millions') | 36,000–100,680 |
-| Row Z claim via leanPCS (PIOP figures from other statements, old design) | — | 97,005–160,316 |
-| a pool's post-quantum proof (one STARK), proof part only | ≥ 5,242,880–20,971,520 (calldata only; verification 'many millions') | 30,000–63,840 |
+| one leanSPHINCS signature | 325,056–348,556 | 6,000–39,144 |
+| Row M claim (ECDSA once + leanSPHINCS proof of possession) | 328,056–354,676 | 9,000–45,264 |
+| Row M sweep or later spend (one leanSPHINCS signature) | 325,056–348,556 | 6,000–39,144 |
+| Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 8,713,664–33,902,988 (calldata only for the STARK; its verification is 'many millions') | 36,000–105,288 |
+| Row Z claim via leanPCS (PIOP figures from other statements, old design) | — | 103,557–176,468 |
+| a pool's post-quantum proof (one STARK), proof part only | ≥ 8,388,608–33,554,432 (calldata only; verification 'many millions') | 30,000–66,144 |
 
 **Two readings of the draft.** `dependency_proof_gas` multiplies `LEANSTARK_VERIFICATION_GAS`
 (30,000) by the number of triples, whatever their scheme. Read literally, a leanSPHINCS
@@ -54,18 +59,19 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
 **What changes**
 
 - **The post-quantum spend stops being expensive.** One leanSPHINCS signature drops from
-  ~230k–320k (in the clear; the 26490 author's ~290k fits inside it) to ~6k–37k. It also falls
-  under the public mempool's 100,000-gas validation budget, because nothing is verified in the
-  EVM. Row M's claim and sweep become ordinary-priced transactions.
+  ~325k–349k (in the clear; EIP-8141 itself quotes ~290k for a simple transfer's floor, which
+  6,772 bytes at 48 gas each already exceed) to ~6k–39k. The saving is the signature's bytes:
+  EIP-8141 verifies leanSPHINCS natively (23,500 gas), which already fits the public mempool's
+  100,000-gas validation budget. Row M's claim and sweep become ordinary-priced transactions.
 - **Row Z becomes affordable, if leanSTARK dependencies are enabled** (or through leanPCS,
   whose figures here are from other statements; see `row-z.md`). In the draft they are
   reserved: a frame that uses one is invalid. A Row Z claim moves from millions of gas
-  standing alone to ~36k–101k. The claim STARK (over 128 kB by the EIP's figure; the 55.5–123.9
+  standing alone to ~36k–105k. The claim STARK (over 128 kB by the EIP's figure; the 55.5–123.9
   KiB from GordieHowe's stand-in in `row-z.md` is a different circuit) travels only in the
   mempool. `MAX_STARKS_PER_TX = 1` admits one claim per transaction, which wallet rule 5 asks
   for anyway.
 - **The pools' unknown post-quantum proof cost gets a number too.** Under the same reading, a
-  pool's STARK costs ~30k–64k for the proof part, and its state updates are unchanged.
+  pool's STARK costs ~30k–66k for the proof part, and its state updates are unchanged.
   **That removes most of SAP's gas advantage over post-quantum pools** (`why-sap.md` §1.3, item
   6). What is left of SAP's case is what is not gas: no shared pool, operator, setup, fee or
   admin role, and per-account risk. SAP still needs fewer post-quantum pieces, but under
@@ -101,8 +107,8 @@ or *unmeasured*, and forks differ between sources, so columns are not directly c
 |---|---|---|---|---|
 | recipient setup | 66 B entry, 115,310 (measured, Prague, scheme3 baseline) | ERC-8441 entry 1,240,211 (measured, Prague); agile-suites entry 9,996,612 for 2,825 B, or 129,593 for a 31-byte commitment (measured, bogota) | none on chain (address off chain) | Keystore registration for discoverable notes: unmeasured here |
 | stranger pays | 28,313 announcement (measured, Prague) + the transfer | 88,440 announcement (measured, Prague) + the transfer | shield to another user: unmeasured; **0.25% of the amount** | payer must already be in the pool: deposit + transfer, unmeasured here |
-| recipient's first spend | ECDSA transfer | claim (canonical migration transaction): **unmeasured**, floor ≥ one leanSPHINCS transaction, ~290k (author's) | unshield: proof transaction (a private transfer is 1,069,469 Osaka / 1,368,409 bogota, measured by kem-agi) + **0.25%** | withdrawal: proof transaction, unmeasured here; relayer fee optional |
-| later spends | ECDSA | ≥ ~290k per leanSPHINCS transaction (author's) | private transfer as above; no protocol fee | in-pool transfer, unmeasured |
+| recipient's first spend | ECDSA transfer | claim (EIP-8141's Example 1d migration transaction): **unmeasured**, floor ≥ one leanSPHINCS transaction, ~290k (EIP-8141's and 26490's figure; ~325k–349k by the estimate above) | unshield: proof transaction (a private transfer is 1,069,469 Osaka / 1,368,409 bogota, measured by kem-agi) + **0.25%** | withdrawal: proof transaction, unmeasured here; relayer fee optional |
+| later spends | ECDSA | ≥ ~290k per leanSPHINCS transaction (EIP-8141's figure; ~325k–349k by the estimate above) | private transfer as above; no protocol fee | in-pool transfer, unmeasured |
 | post-quantum delta | — | the claim and leanSPHINCS spends above | KEM: +30,271 gas per output (measured). **PQ proof: unknown.** Calldata only, if a proof of GordieHowe's stand-in size (55.5–123.9 KiB, author's, Zcash-style circuit, not Railgun's) were posted at today's EIP-7623 floor of 40 gas per byte: ~2.3–5.1M (estimate), before verification compute and before any aggregation | same unknown PQ proof cost; no KEM cost for deposits, a KEM cost for discoverable notes |
 
 Points that matter more than the gas:

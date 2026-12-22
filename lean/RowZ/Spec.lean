@@ -44,11 +44,15 @@ def claimDigest (acct sighash pk : Bytes) : Bytes :=
 def Relation (acct msk ss : Bytes) : Prop :=
   msk.size = 32 ∧ ss.size = 32 ∧ acctCommit (commitment msk) ss = acct
 
-/-- Message lengths: every hash of the relation fits in one Keccak block (rate 136 bytes,
-less one byte for the `0x01` pad), so the circuit absorbs exactly one block per hash. -/
+/-- Message lengths. The relation's two hashes fit in one Keccak block each (at most 135 bytes,
+so the `0x01` and `0x80` pad bytes fit), so the circuit absorbs exactly one block per hash.
+`claim_digest` is not in the circuit. With 32-byte `sighash` and `pq_pk` it fits one block
+too. With EIP-8141's 40-byte signing hash and 40-byte leanSPHINCS key it is 139 bytes: two
+blocks. -/
 theorem dsC_size : dsC.size = 19 := by decide
 theorem dsAcct_size : dsAcct.size = 22 := by decide
 theorem dsClaim_size : dsClaim.size = 23 := by decide
-example : 19 + 32 < 136 ∧ 22 + 32 + 32 < 136 ∧ 23 + 32 + 32 + 4 + 32 < 136 := by decide
+example : 19 + 32 ≤ 135 ∧ 22 + 32 + 32 ≤ 135 := by decide
+example : 23 + 32 + 32 + 4 + 32 ≤ 135 ∧ 23 + 32 + 40 + 4 + 40 = 139 := by decide
 
 end RowZ

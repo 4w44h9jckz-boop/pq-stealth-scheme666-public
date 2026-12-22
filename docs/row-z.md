@@ -37,10 +37,12 @@ claims 128-bit ROM soundness. The proof reaches the chain in one of two ways:
 
 | route | what goes on chain | cost of a claim (estimate, `cost.md`) | status |
 |---|---|---|---|
-| EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–100,680 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
-| leanPCS (draft EIP, 2026-11-01) | the PIOP checked by an EVM contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at 60,000 gas | ~97,000–160,000 with the proof of possession, from leanPCS's old figures for other statements | draft; the prototype is not zero knowledge; its README warns it is unreviewed |
+| EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–105,288 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
+| leanPCS (draft EIP, 2026-11-01) | the PIOP checked by an EVM contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at 60,000 gas | 103,557–176,468 with the proof of possession, from leanPCS's old figures for other statements | draft; the prototype is not zero knowledge; its README warns it is unreviewed |
 
-Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. leanVM's
+Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. Neither
+leanVM's README nor its Lean formalization claims zero knowledge (read 2026-12-22); leanPCS
+specifies a zero-knowledge variant of WHIR, and its prototype is not zero knowledge. leanVM's
 published figures are for signature aggregation (for example, 500 leanSPHINCS signatures:
 362.0 KiB, 1.238 s to prove on an M4 Max), not for a statement like this one. Phase 7 measures
 it.
@@ -52,6 +54,14 @@ it.
 
 Either way a claim is recognisable as a Row Z claim unless the circuit or contract is shared
 with other uses (PLAN D28).
+
+**Mempool.** EIP-8141's public mempool admits only PROOF frames that target its own protocol
+verifiers (secp256k1 and leanSPHINCS). A claim whose PROOF frame targets a contract
+`ZK_CLAIM_VERIFIER` is refused there and goes to a builder privately. Under EIP-8288 or leanPCS
+the claim is a dependency or a protocol-verifier proof instead, and those EIPs define its
+mempool path. Under EIP-8141's own born-keyed account (Q-Z), the first transaction deploys
+during validation, which the public mempool excludes whatever the proof. Wallet rule 3 asks for
+a private route anyway once a quantum computer is feared.
 
 **A conflict to resolve:** EIP-8288 mentions KoalaBear (its trace limit of 2^24), while the
 leanVM and leanPCS repositories describe the binary field. They may be two generations of the
@@ -81,6 +91,10 @@ same spec.
 | **1. Clean as the verification layer (chosen, done for the relation)** | the relation and a circuit for it, proved sound and complete in Lean | no machine-checked link from the leanVM program to the Lean circuit |
 | 2. Clean → Plonky3, wrapped in a STARK for the leanSTARK route | the verified circuit itself on chain, via EIP-8288 (its Rationale allows client-side wrapping) | a recursion layer; larger prover cost |
 | 3. contribute to Clean | a keccak256 sponge gadget, a binary-field / leanVM backend | the most work, shared with every Keccak user |
+| 4. leanVM's own Lean formalization | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
+
+Path 4 would close trust-base item 4 below, which path 1 leaves open. It became visible on reading
+leanVM's repository for this check, after path 1 was chosen.
 
 ### What `lean/` holds
 
@@ -112,7 +126,7 @@ same spec.
    `ByteDecomposition`), which trust Lean's compiler. The `native_decide` checks in
    `Vectors.lean` and `Bridge.lean` are tests; the soundness proof does not use them.
 4. The leanVM program. Its field is binary; the circuit's is prime. Nothing connects them
-   except the shared spec.
+   except the shared spec. Path 4 would connect them.
 5. The binding of `sighash` and `pq_pk`. They are public inputs of the proof system, not
    constraints of this circuit. The one-public-input form (`claim_digest`) is not in the circuit
    yet.
@@ -134,8 +148,8 @@ to Clean's maintainers.
 | question | options | what decides it |
 |---|---|---|
 | hash inside the proof (Q-X) | **keccak256 (chosen in the draft)**: leanVM proves Keccak natively (a `KECCAK` operation, proved by GKR) | settled unless the proof route changes |
-| verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–101k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
-| proof system | hash-based (STARK / FRI family), so the claim is post-quantum | proof size: no figure for this statement yet. The only PQ proof figures in hand are GordieHowe's stand-in circuit (55.5–123.9 KiB, author's), so a standalone claim on L1 is likely ~2–5M gas in calldata alone at 40 gas per byte (estimate) |
+| verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–105k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
+| proof system | hash-based (STARK / FRI family), so the claim is post-quantum | proof size: no figure for this statement yet. The only PQ proof figures in hand are GordieHowe's stand-in circuit (55.5–123.9 KiB, author's), so a standalone claim on L1 is likely ~3.6–8.1M gas in calldata alone at EIP-8141's 64 gas per byte (estimate) |
 | verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations). Under EIP-8288 the claim's triple also shows the circuit's verification-key hash, so a shared circuit is needed as well |
 | does Row M remain (Q-Y) | yes, for existing stealth EOAs and while the exemption holds | — |
 

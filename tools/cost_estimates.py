@@ -4,10 +4,21 @@
     cost_estimates.py            print the table that docs/cost.md embeds
     cost_estimates.py --check    exit 1 unless docs/cost.md contains exactly that table
 
-Every output is an *estimate*: arithmetic on figures quoted from EIP-8288 (Draft, created
-2026-06-03, read 2026-12-22), EIP-7623 and this repository's prototype. Gas outside
-authorisation (base cost, the key install, transfers, pool state) is not included. Ranges
-are [low, high].
+Every output is an *estimate*: arithmetic on figures quoted from EIP-8141 and EIP-8288 (both
+Draft, read on GitHub master 2026-12-22), the leanPCS draft EIP, and this repository's
+prototype. Gas outside authorisation (base cost, the key install, transfers, pool state) is
+not included. Ranges are [low, high].
+
+EIP-8141 inputs (frame transactions, which every row uses):
+- Calldata floor: FLOOR_GAS_PER_BYTE = 64 for every byte of every frame (EIP-7976's
+  TOTAL_COST_FLOOR_PER_TOKEN * 4), except the proof of a protocol verifier defined by
+  EIP-8141, at PROOF_FLOOR_GAS_PER_BYTE = 48. Gas used is max(standard, floor), so adding
+  floor bytes to execution gas, as below, is an upper bound.
+- SECP256K1_VERIFIER: 3,000 gas, a 65-byte proof.
+- LEANSPHINCS_VERIFIER: 23,500 gas, a 6,772-byte signature (40-byte key and message).
+  In the clear, a signature's bytes at the proof floor (325,056) exceed its execution, so the
+  floor binds: the low end is the floor alone, the high end adds execution.
+- A STARK verified by a contract is a contract verifier's proof: 64 per byte.
 
 EIP-8288 inputs (quoted from the EIP):
 - LEANSPHINCS_VERIFICATION_GAS = 3,000: frame execution charge per leanSPHINCS dependency.
@@ -16,12 +27,13 @@ EIP-8288 inputs (quoted from the EIP):
   uses LEANSTARK_VERIFICATION_GAS whatever the scheme. Read literally, a leanSPHINCS
   dependency pays 3,000 + 30,000. Read as a per-scheme charge, it pays 3,000 + 3,000. Both
   readings are carried as the range's ends.
-- One dependency triple = 96 bytes in the transaction. Calldata at most 96 bytes at the
-  EIP-7623 floor of 40 gas per non-zero byte (an upper bound: part of the triple is zeros).
+- One dependency triple = 96 bytes of DEP_VERIFY frame data: 0 (floor not binding) to
+  96 * 64 = 6,144 (floor binding).
 - leanSTARK dependencies are reserved (invalid) in the draft. Row Z and the pools' rows
   assume they are enabled.
-- Status quo, from EIP-8288's Motivation: a hash-based signature is ~2-3 kB and costs
-  ~150,000-200,000 gas to verify in the EVM. A STARK is over 128 kB, up to 512 kB.
+- A STARK is over 128 kB, up to 512 kB (Motivation).
+- EIP-8288 still describes a 32-byte leanSPHINCS key; EIP-8141 now has 40 bytes. The triple
+  is taken as 96 bytes, as EIP-8288 states.
 """
 
 from __future__ import annotations
@@ -32,23 +44,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "cost.md"
 
-FLOOR = 40                      # EIP-7623 floor, gas per non-zero calldata byte
-TRIPLE = 96                     # bytes per dependency triple
+FLOOR = 64                      # EIP-8141 FLOOR_GAS_PER_BYTE, every frame byte
+PROOF_FLOOR = 48                # EIP-8141 PROOF_FLOOR_GAS_PER_BYTE, protocol verifiers' proofs
+TRIPLE = 96                     # bytes per dependency triple (EIP-8288)
 SPHINCS_EXEC = 3_000
 STARK_EXEC = 30_000
 DEP_INTRINSIC = (3_000, 30_000)  # per-scheme reading, literal reading
-ECDSA_PROOF = (3_000, 3_000 + 65 * FLOOR)  # ecrecover-equivalent; + 65 B signature at most
+ECDSA_PROOF = (3_000, 3_000 + 65 * PROOF_FLOOR)  # SECP256K1_VERIFIER; + 65 B proof at most
+
+SIG_VERIFY = 23_500             # EIP-8141 LEANSPHINCS_VERIFIER
+SIG_BYTES = 6_772               # EIP-8141 leanSPHINCS signature
 
 # leanPCS (draft EIP, created 2026-11-01): PCS_STATEMENT_GAS = 60,000 per statement,
 # aggregated under EIP-8288; the PIOP runs in an EVM contract. Its only PIOP figures are for
 # other statements (Keccak Merkle membership; 128 leanXMSS signatures) under an earlier
 # design, "to be measured again": PIOP gas 20,085 and 40,396, calldata 273 and 577 bytes.
+# The draft sets no proof floor of its own, so its bytes are taken at FLOOR.
 PCS_STATEMENT = 60_000
 PIOP_GAS = (20_085, 40_396)
 PIOP_BYTES = (273, 577)
 
-SIG_BYTES = (2_000, 3_000)      # EIP-8288 Motivation, hash-based signature
-SIG_VERIFY = (150_000, 200_000)  # same
 STARK_BYTES = (128 * 1024, 512 * 1024)
 
 
@@ -57,7 +72,8 @@ def add(*rs):
 
 
 def sphincs_clear():
-    return add(SIG_VERIFY, (SIG_BYTES[0] * FLOOR, SIG_BYTES[1] * FLOOR))
+    # The floor binds (low end); adding execution gives the high end.
+    return (SIG_BYTES * PROOF_FLOOR, SIG_BYTES * PROOF_FLOOR + SIG_VERIFY)
 
 
 def sphincs_dep():
@@ -97,7 +113,7 @@ def rows():
 
 
 def table() -> str:
-    out = ["| authorisation component | in the clear today (estimate) | under EIP-8288 (estimate) |",
+    out = ["| authorisation component | EIP-8141, in the clear (estimate) | with EIP-8288 aggregation (estimate) |",
            "|---|---|---|"]
     out += [f"| {a} | {b} | {c} |" for a, b, c in rows()]
     return "\n".join(out) + "\n"

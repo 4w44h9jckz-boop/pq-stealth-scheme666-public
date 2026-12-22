@@ -9,8 +9,8 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 > **First draft, end to end.** There is a specification, a prototype, a simulated chain,
 > independent vectors, a Row Z circuit with machine-checked soundness and completeness (Lean,
 > Clean), and motivation and cost notes. Nothing is reviewed. The base layer it
-> targets (EIP-8141 frame transactions, the protocol keystore, ethresear.ch 26495 / 26490 /
-> 26508) is still a set of drafts. The plan lives on the `PLAN` branch, which is never merged.
+> targets (EIP-8141 frame transactions and their set-key operation, EIP-8288 aggregation,
+> ethresear.ch 26495 / 26490 / 26508) is still a set of drafts. The plan lives on the `PLAN` branch, which is never merged.
 
 | | Row M (`spend_id 0x03`, proposed) | Row Z (`0xf4`, experimental) |
 |---|---|---|

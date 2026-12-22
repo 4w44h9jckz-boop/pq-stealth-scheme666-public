@@ -94,7 +94,7 @@ review or be dropped.
 6. **The fewest post-quantum dependencies of any option that pays strangers:** a KEM
    (ERC-8441) and a PQ account (Hegota). No post-quantum proof system. Tornado-style pools need
    no KEM, but they cannot pay a stranger. **Under EIP-8288 this stops being a gas advantage:**
-   a pool's STARK would cost ~30k–64k gas, like a few signatures (`cost.md`). It remains an
+   a pool's STARK would cost ~30k–66k gas, like a few signatures (`cost.md`). It remains an
    advantage in what must be built, deployed and trusted.
 
 ### 1.4 What SAP does not give, or does worse
