@@ -4,7 +4,12 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-Status: **DRAFT v7 (2026-12-22).** v7 assumes a hash-based Ethereum (leanSPHINCS as the
+Status: **DRAFT v7.1 (2026-12-22).** v7.1 records the first end-to-end draft on
+`claude/gifted-clarke-3010xr` (§15) and one finding it surfaced: **after a CRQC, a delegated
+scanner can spend unclaimed Row M accounts** (§6.1, D23). Phase status is in §12; new open
+question Q-D, new decisions D23–D26.
+
+v7 assumes a hash-based Ethereum (leanSPHINCS as the
 protocol's PQ verifier; ML-DSA not favoured). Row Z (zero-knowledge claim) replaces Spirit
 (Row S) as the long-term target; Spirit becomes research only; the cutoff exemption for
 never-seen keys becomes the critical protocol ask; wallets claim promptly. v6's corrected
@@ -243,11 +248,27 @@ only.
 - **Claim** is **exactly the canonical Hegota migration transaction**, nothing added (D14).
   **Sweep** is a later, separate transaction.
 - **Migrates every existing ERC-8441 / scheme5 / ERC-5564 scheme-1 stealth EOA in place.**
-- **Safety of an unclaimed account after a CRQC** rests on three things: the KEM keeps `ss`
-  secret (ERC-8441's ML-KEM-1024 hybrid); the claim is not visible before inclusion (private
-  route); and the protocol still accepts ECDSA-authorised `setKey` for never-seen keys
-  (D15, now the **critical** protocol ask: without it, PQ stealth payments stop at the cutoff
-  until Row Z exists).
+- **Safety of an unclaimed account after a CRQC** rests on four things:
+  1. the KEM keeps `ss` secret (ERC-8441's ML-KEM-1024 hybrid);
+  2. **no one who already knows `ss` has a CRQC** (new in v7.1, D23);
+  3. the claim is not visible before inclusion (private route);
+  4. the protocol still accepts ECDSA-authorised `setKey` for never-seen keys (D15, now the
+     **critical** protocol ask: without it, PQ stealth payments stop at the cutoff until Row Z
+     exists).
+- **The delegated scanner after a CRQC (v7.1).** A CRQC recovers `spending_sk` from the
+  public registry entry, and `stealth_sk = spending_sk + H(ss)` then needs only `ss`. A
+  delegated scanner holds the viewing keys, so it knows `ss` for every payment it scans. A
+  scanner with a CRQC, or anyone who compromises the scanner and has a CRQC, can therefore spend
+  **every unclaimed Row M account it has seen**, without breaking the KEM. Before a CRQC this
+  is harmless (`spending_sk` is safe). After one, delegation becomes a spending risk. Wallet
+  rule (D23): once a CRQC is feared, stop delegating scanning for Row M and claim every account
+  the scanner knows about. Row Z does not have this problem: `ss` and `C` do not give `msk`.
+  - Consequence for kem-agi's §10.3 claim 3 ("a KEM break reveals at most which payments are
+    the receiver's, never a key that spends them"): for Row M it **holds only while secp256k1
+    holds**. After a CRQC, a KEM break also gives every unclaimed account's `stealth_sk`. The
+    spec states this rather than claiming it.
+  - It also hardens the case for claim promptly (D21): the exposure window is payment → claim
+    for both the KEM-breaker and the scanner.
 - **Exposure window per account = payment → claim.** Wallet rule: claim promptly (D21).
 
 ### 6.2 Row Z — zero-knowledge claim (long-term target)
@@ -275,7 +296,9 @@ acct_commit = H("pq-stealth/zk-acct/v1" ‖ H(msk) ‖ ss)
 
 The proof reveals neither `C` nor `ss`, so claims do not link a recipient's accounts. Binding
 the signature hash and `pq_pk_j` stops a front-runner from reusing the proof for another key.
-**Who cannot claim:** the sender and a delegated scanner know `C` and `ss` but not `msk`.
+**Who cannot claim:** the sender and a delegated scanner know `C` and `ss` but not `msk`, and
+a CRQC does not change that (no elliptic-curve key is involved), so Row Z is safe to delegate
+scanning for after a CRQC, unlike Row M (§6.1).
 After the claim, the account `setKey`s to `pq_pk_j` (leanSPHINCS), as in Row M, so the proof
 is paid once.
 
@@ -348,7 +371,7 @@ stealth accounts; never fund several claims from one source.
 |---|---|---|---|
 | recipient | setup | one ERC-6538 entry: suites + `spend_id`s; the account that writes it must already have a PQ key | spending key reused; no extra registration |
 | sender | pay | SAP-aware wallet: look up entry, encapsulate, pay an ordinary address, announce | none vs today's SAP; the wallet must implement SAP |
-| recipient / delegated scanner | scan | decapsulate, view tag, compare address | **none** |
+| recipient / delegated scanner | scan | decapsulate, view tag, compare address | **none**; but once a CRQC is feared, Row M scanning stops being delegated (D23) |
 | recipient | claim | one canonical migration transaction, through a private route once a CRQC is feared | new, automatic in the wallet |
 | recipient | sweep / spend | later, separate leanSPHINCS transaction to a PQ main account or a pool | new; ~6.7 kB per transaction |
 | recipient | recovery | seed re-derives every viewing key, stealth key and per-account PQ key | none |
@@ -420,24 +443,34 @@ Points that matter more than the gas:
 - **SAP's PQ cost is per account and paid once** if the recipient sweeps; its open number is
   the claim transaction, which phase 5 measures.
 
-## 12. Phases (v7)
+## 12. Phases (v7.1)
 
-| # | phase | output | exit criterion |
-|---|---|---|---|
-| 0 | plan | this file; Q-O, Q-P, Q-U answered | decisions recorded |
-| 1 | motivation | `docs/why-sap.md` from §3–§4, every figure sourced; census refresh including L2s; Privacy Pools v2 and Railgun gas for the §11 flows; whether their wallets withdraw to stealth addresses; demand from wallet teams | reviewed by the repo owner before any spec text |
-| 2 | scaffold | Cargo workspace; shared crates from scheme3 (`check_shared.py`); local chain with frame transactions (kem-agi devnode at bogota, or a Hegota devnet) | a frame transaction runs locally |
-| 3 | spec | `spec/ERC-SSSS-pq-spending.md` as a §10.3 extension of the agile-suites profile: Motivation; Row M; Row Z specified as a statement and address form, marked experimental; §7 wallet rules (including claim promptly); migration; rotation/recovery; Security (KEM dependence, exposure window, cutoff exemption) | every MUST has a vector row, a test, or a named reason |
-| 4 | Row M prototype | per-account key derivation; canonical claim; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key |
-| 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure |
-| 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean |
-| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system; proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded |
-| 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z) | posted, with this plan's reasoning |
-| 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test |
+Status after the first draft (§15): ✅ exit criterion met, ◐ drafted but exit criterion not
+met, ○ not started.
+
+| # | phase | output | exit criterion | status |
+|---|---|---|---|---|
+| 0 | plan | this file; Q-O, Q-P, Q-U answered | decisions recorded | ◐ Q-O, Q-P, Q-U still open |
+| 1 | motivation | `docs/why-sap.md` from §3–§4, every figure sourced; census refresh including L2s; Privacy Pools v2 and Railgun gas for the §11 flows; whether their wallets withdraw to stealth addresses; demand from wallet teams | reviewed by the repo owner before any spec text | ◐ `docs/why-sap.md` drafted from §3–§4; no census refresh, no review |
+| 2 | scaffold | Cargo workspace; shared crates from scheme3 (`check_shared.py`); local chain with frame transactions (kem-agi devnode at bogota, or a Hegota devnet) | a frame transaction runs locally | ◐ workspace and shared crates ✅; no local chain with frame transactions (a simulated chain stands in) |
+| 3 | spec | `spec/ERC-SSSS-pq-spending.md` as a §10.3 extension of the agile-suites profile: Motivation; Row M; Row Z specified as a statement and address form, marked experimental; §7 wallet rules (including claim promptly); migration; rotation/recovery; Security (KEM dependence, exposure window, cutoff exemption) | every MUST has a vector row, a test, or a named reason | ◐ drafted; every MUST mapped to a vector, test or reason except the wallet rules (§5–§7 of the spec) |
+| 4 | Row M prototype | per-account key derivation; canonical claim; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key | ✅ on the simulated chain, with an SLH-DSA stand-in for leanSPHINCS; not on a devnet |
+| 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure | ○ only stand-in proof bytes (§15) |
+| 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean | ✅ `gen_vectors.py --check` clean; PQ keygen pinned as golden, not independent |
+| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system; proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ○ statement, address and binding specified; relation checked in the clear |
+| 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z) | posted, with this plan's reasoning | ○ |
+| 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test | ◐ README drafted; no fresh-clone smoke test |
 
 Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
 
-## 13. Open questions (v7)
+## 13. Open questions (v7.1)
+
+Q-D. **Delegated scanning after a CRQC (new in v7.1).** D23 makes the wallet stop delegating
+     Row M scanning once a CRQC is feared. Is that workable for wallets whose users rely on a
+     scanning service, or should those users be steered to Row Z, or to a scanner that runs
+     only on their own device? Can the scanner be given less than `ss` (for example, only the
+     view tag) without breaking the match rule? Default: SHOULD in the draft spec (wallet rule
+     6); raise it to MUST if wallet teams accept it in phase 1.
 
 Q-U. **Is §3's case strong enough to proceed?** On-chain SAP use is small and falling, and
      pools now also pay strangers. The remaining case is §3.3 (funds outside any pool, fewest
@@ -537,3 +570,51 @@ favoured as a protocol verifier):
 - **D21 — wallets claim promptly**: each account's exposure window runs from payment to claim.
 - **D22 — Row Z gets a phase**: specify the claim statement, measure it standing alone, and
   ask the 26495 / 26508 / EIP-8288 authors about claims inside block aggregation.
+
+Round 6 (2026-12-22, after the first end-to-end draft). D23 was approved by the repo owner. D24–D26
+record choices the draft made, which stay open to revision:
+
+- **D23 — after a CRQC is feared, Row M scanning is not delegated**, and the wallet claims
+  every account a scanner already knows. A delegated scanner plus a CRQC spends unclaimed Row M
+  accounts (§6.1). The spec states kem-agi §10.3 claim 3 for Row M as holding only while
+  secp256k1 holds.
+- **D24 — `pq_master` is derived by a hash-only path** from the wallet seed
+  (`HKDF-SHA-256`, salt `pqsap/spend/pq-master/v1`), independent of every elliptic-curve and
+  KEM key, and never delegated. Account keys are
+  `HKDF-Expand(HKDF-Extract("pqsap/spend/acct-key/v1", pq_master), u8(len LABEL) ‖ LABEL ‖ ss)`.
+- **D25 — first-draft stand-ins:** SLH-DSA-SHA2-128s for leanSPHINCS; frame transactions as
+  structure with a placeholder signature hash; placeholder 20-byte verifier ids; a simulated
+  chain for the devnet; Row Z's proof as the witness in the clear (tests only). Each is
+  replaced when its real counterpart exists.
+- **D26 — row ids in the draft:** Row M is proposed as `0x03` (Q-O default), Row Z sits at
+  `0xf4` in the profile's experimental range until its verifier exists. Labels use the
+  profile's `pqsap/` prefix and SHA3-256 outside the proof (Q-X decides inside).
+
+## 15. First draft (v7.1)
+
+Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`), end to end, unreviewed:
+
+| path | what it holds |
+|---|---|
+| `spec/ERC-SSSS-pq-spending.md` | Row M (`0x03`) and Row Z (`0xf4`); base-layer assumptions A1–A6 (A4 = the cutoff exemption, A6 = the claim verifier); wallet rules incl. D23; migration; rotation/recovery; §10.3 claims table; requirement → test map |
+| `crates/spending` | `wallet` (D24), `row_m`, `row_z`, `native` (frames, `Installer` over 26508 / 26495), `pq` (SLH-DSA stand-in), `sim` (three ECDSA policies) |
+| `crates/{core,ec,kem,per-payment}` | ERC-8441 crates, byte-identical to scheme3 `9e9b3bd`, checked by `tools/check_shared.py` |
+| `tools/gen_vectors.py`, `vectors/spending/vectors.json` | independent Row M / Row Z vectors (HKDF and keccak self-tested against published values) |
+| `docs/why-sap.md`, `docs/cost.md`, `docs/row-z.md`, README, CI | from §3–§4 and §11 of this plan |
+
+What the tests show (simulated chain, stand-in scheme):
+- an ERC-8441 payment is scanned with the real ERC-8441 crate, claimed in place under Row M, an
+  ECDSA transaction from the old key is refused, and the sweep goes through with the PQ key;
+- a Row M claim has exactly the shape and proof size of an ordinary EOA's migration (D14);
+- a strict cutoff stops Row M and not Row Z; the exemption covers only a never-seen key
+  installing a key;
+- Row Z refuses a wrong `msk` and a front-runner who swaps in its own key (the proof binds
+  `sighash` and `pq_pk`);
+- PQ account keys differ per account and do not depend on the elliptic-curve keys.
+
+Measured here, stand-in only: claim proof bytes **7,953** (ECDSA 65 + pk 32 + SLH-DSA-128s
+signature 7,856); sweep **7,888**. leanSPHINCS is quoted at ~6.7 kB (author's). No gas.
+
+What the draft does not have: a devnet with frame transactions, any gas figure, a leanSPHINCS
+implementation, a Row Z circuit, phase 1's census and wallet-team answers, and a choice on
+token-only accounts (Q-T), private routes (Q-Q) or recovery policy (Q-K).
