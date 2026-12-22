@@ -4,7 +4,7 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-## TL;DR (v7.4)
+## TL;DR (v7.5)
 
 **What.** Make stealth-address *spending* post-quantum on a hash-based Ethereum, keeping SAP as
 a public good that is straightforward to use (D29). Two rows of the agile-suites profile's
@@ -17,7 +17,8 @@ a public good that is straightforward to use (D29). Two rows of the agile-suites
 - **Row Z (`0xf4`, experimental, long term).** The sender pays an account that commits to
   `acct_commit`. The first spend is a zero-knowledge proof of `msk` (two keccak256 hashes),
   then a leanSPHINCS key. No ECDSA ever, nothing for a quantum computer or a scanner to steal.
-  It needs a claim verifier: a leanVM proof under EIP-8288 (D30).
+  It needs a claim verifier: a leanVM proof under EIP-8288 (D30). v7.5 has that proof, not yet
+  zero knowledge.
 
 **Progress** (branch `claude/gifted-clarke-3010xr`, unreviewed):
 
@@ -26,11 +27,12 @@ a public good that is straightforward to use (D29). Two rows of the agile-suites
 | spec, Rust prototype on a simulated chain, independent vectors, `why-sap.md`, `cost.md` | first draft done (§15) |
 | Row Z relation and circuit in Clean (Lean 4) | **done in v7.4**: soundness and completeness proved, no `sorry`, CI-checked; lane-level spec tied to keccak256 by vectors only (§6.2) |
 | double-check against primary sources | **done in v7.4**: cost moves to EIP-8141's calldata floors and native leanSPHINCS verifier; EIP-8141's set-key is Row M's install (Q-P); Row Z's `0x50` address is only a proposal (Q-Z) |
-| gas on a real chain, leanVM claim program, zero knowledge, protocol asks, census | not started (phases 5, 7, 8, 1) |
+| Row Z claim as a leanVM program (Q-C path 4) | **done in v7.5**: leanVM's prover proves and verifies it on the four rows (111,440–190,792 bytes, ~0.8 s to prove, 11–19 ms to verify, measured); proved sound in Lean against leanVM's own formal semantics, Lean's three axioms only, CI-checked; **not zero knowledge** (§6.2, D37) |
+| gas on a real chain, zero knowledge, protocol asks, census | not started (phases 5, 7, 8, 1) |
 
-**Next.** A leanVM program for the claim, checked against `lean/RowZ/Spec.lean`, ideally inside
-leanVM's own Lean formalization (Q-C path 4); gas on a frame-transaction devnet (phase 5); the
-protocol asks (phase 8).
+**Next.** Zero knowledge for the claim proof (leanVM's or leanPCS's work; the program does not
+change); compare the verifier's bytecode with the proved program (§6.2); gas on a
+frame-transaction devnet (phase 5); the protocol asks (phase 8).
 
 **Findings to send out, with the repo owner's go-ahead:** Clean's `AbsorbBlock` is not
 keccak256's absorb (§6.2); EIP-8288 still describes a 32-byte leanSPHINCS key where EIP-8141
@@ -39,7 +41,12 @@ written (phase 8 ask d).
 
 ---
 
-Status: **DRAFT v7.4 (2026-12-22).** v7.4 records the Row Z circuit in Clean (path 1 of Q-C,
+Status: **DRAFT v7.5 (2026-12-22).** v7.5 records path 4 of Q-C: the Row Z claim as a
+leanVM program, proved and verified with leanVM's prover and proved sound in Lean against
+leanVM's own formal semantics (D37). Row Z's hash inputs become word-aligned (D36). The proof
+is measured (§6.2, §11.1) and is not zero knowledge.
+
+v7.4: v7.4 records the Row Z circuit in Clean (path 1 of Q-C,
 D32) and a double-check of every external figure against its primary source (D33–D35). It
 adds Q-Z (Row Z's address form) and path 4 of Q-C (leanVM's own Lean formalization).
 
@@ -346,7 +353,7 @@ its `spend_pk` for this `spend_id`.
 **Address.** The sender computes, from public data and `ss`:
 
 ```
-acct_commit = H("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)        (v7.3: H = keccak256, D31)
+acct_commit = H(label("pqsap/spend/zk-acct/v1") ‖ C ‖ ss)  (v7.3: H = keccak256, D31; v7.5: label() pads to 32 bytes, D36)
 address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]      (26508 form)
 ```
 
@@ -360,10 +367,17 @@ verifier and key, and its first transaction is excluded from the public mempool 
 new key `pq_pk_j`; private: `msk`, `ss`):
 
 ```
-acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
+acct_commit = keccak256(label("pqsap/spend/zk-acct/v1") ‖ keccak256(label("pqsap/spend/zk-c/v1") ‖ msk) ‖ ss)
 ```
 
-(v7.4: corrected to the spec's labels; v7.3 still showed an older label and a bare `H(msk)`.)
+(v7.4: corrected to the spec's labels; v7.3 still showed an older label and a bare `H(msk)`.
+v7.5, D36: `label(s)` is the text zero-padded to 32 bytes, and `claim_digest`'s lengths are
+`u64be`, so every field is on a 16-byte boundary.)
+
+With one public input, the statement is `claim_digest = keccak256(label("pqsap/spend/zk-claim/v1")
+‖ acct_commit ‖ u64be(len sighash) ‖ u64be(len pq_pk) ‖ sighash ‖ pq_pk)`, with `msk`, `ss`,
+`sighash` and `pq_pk` private. The verifier recomputes `claim_digest` from public data. This
+is the form the leanVM program proves (v7.5).
 
 The proof reveals neither `C` nor `ss`, so claims do not link a recipient's accounts. Binding
 the signature hash and `pq_pk_j` stops a front-runner from reusing the proof for another key.
@@ -418,19 +432,38 @@ and no cutoff exemption is needed.
   keccak256's. `Bridge.lean` proves the disagreement on a vector. Worth reporting to Clean's
   maintainers, with the repo owner's go-ahead.
 
-  *Path 4 (new).* leanVM's repository has its own Lean 4 formalization: its instruction set
-  (six instructions, `KECCAK` = one Keccak-f[1600]) and knowledge-soundness and completeness
-  proofs in the random-permutation model. A Row Z leanISA program proved against that
-  semantics to imply `RowZ/Spec.lean`'s relation would connect the deployed prover to the
-  spec, which path 1 cannot. Its toolchain differs from Clean's (v4.36.0 vs v4.35.0).
+  *Path 4 (v7.4 found it, v7.5 did it, D37).* leanVM's repository has its own Lean 4
+  formalization: its instruction set (six instructions, `KECCAK` = one Keccak-f[1600]) and
+  knowledge-soundness and completeness proofs in the random-permutation model. `leanvm/` on
+  the draft branch holds:
+  - the claim as a hand-assembled leanISA program (14 `SET`, 4 `KECCAK`, 4 `XOR`; 31 steps),
+    written for leanVM's Rust prover and for Lean from one table by
+    `tools/gen_leanvm_claim.py`; the witness enters as hints;
+  - a run of leanVM's prover on the four rows: execution, proof and verification, plus
+    refusals (wrong witness byte, another row's public input, a flipped proof bit). Measured:
+    188,112–190,792 bytes at rate 1/2, 111,440 at 1/16; 0.72–0.97 s to prove, 11–19 ms to
+    verify, on a 4-vCPU cloud container;
+  - `leanvm/formal` (Lean v4.36.0 on leanVM's `Spec` and `Security`, no Mathlib):
+    **`RowZVm.sound`**, every `ValidExecution` of the program holds a witness of the
+    `claim_digest` relation over leanVM's keccak256, lengths 32/32/40/40; and
+    **`RowZVm.knowledgeSound`**, which carries it to accepted proofs given leanVM's
+    `KnowledgeSoundness` (leanVM proves that for its extractor, `LeanVM.theorems_hold`; taken
+    here as a hypothesis). Keccak-256 over whole words is proved to absorb words, for every
+    input. `#print axioms`: Lean's three only. Vectors by `decide +kernel`.
+
+  Not proved by path 4: that leanVM's prover and verifier implement its `Spec`; that the Rust
+  and Lean programs are the same bytecode (one table writes both; nothing compares
+  `bytecodeWords` with the verifier's commitment); zero knowledge. It closes path 1's open
+  items for the leanVM program: the one-block/keccak256 gap (proved for word-aligned messages),
+  the link to the prover, and the binding of `sighash` and `pq_pk` (inside `claim_digest`).
 - **field conflict:** EIP-8288 mentions KoalaBear (its 2^24 trace limit), while the leanVM and
   leanPCS repositories use a binary field (GF(2^192), WHIR, Keccak). This plan follows the
   repositories until the EIP is updated;
 - the verifier id: unless claims share the format of ordinary aggregated proofs, the
   `ZK_CLAIM_VERIFIER` id marks Row Z accounts (§7);
-- proof sizes: no measurement yet for this statement; the only PQ proof figures in hand are
-  GordieHowe's stand-in circuit (55.5 KiB, author's) and the projected 7.4–9.0 KiB per
-  payment under aggregation (not built).
+- proof sizes: **measured in v7.5** for this statement in leanVM: 111,440–190,792 bytes
+  (rates 1/16 to 1/2), in line with EIP-8288's "over 128 kB"; not zero knowledge, and no EVM
+  verifier exists, so standing alone it is ≥ 7.1M–12.2M gas of calldata (§11.1).
 
 ### 6.3 Row S — Spirit (research only)
 
@@ -577,6 +610,7 @@ Authorisation component only. These are estimates from `tools/cost_estimates.py`
 | Row M claim (ECDSA once + leanSPHINCS) | 328,056–354,676 | 9,000–45,264 |
 | Row M sweep / later spend | 325,056–348,556 | 6,000–39,144 |
 | Row Z claim (claim STARK + leanSPHINCS) | ≥ 8.7M–33.9M calldata alone, plus "many millions" to verify | 36,000–105,288, **if leanSTARK is enabled (reserved in the draft)** |
+| Row Z claim, the measured leanVM proof (v7.5, not ZK) + leanSPHINCS | ≥ 7.5M–12.6M calldata alone; no EVM verifier | 36,000–105,288, same condition |
 | Row Z claim via leanPCS (old figures, other statements) | — | 103,557–176,468 |
 | a pool's PQ proof (one STARK), proof part | ≥ 8.4M–33.6M calldata alone, plus verification | 30,000–66,144, same condition |
 
@@ -603,7 +637,7 @@ Consequences:
 - Private-route claims rely on builders aggregating dependencies themselves. The EIP says
   this is the same task as for mempool nodes, but private submission is not covered.
 
-## 12. Phases (v7.4)
+## 12. Phases (v7.5)
 
 Status after the first draft (§15): ✅ exit criterion met, ◐ drafted but exit criterion not
 met, ○ not started.
@@ -617,20 +651,21 @@ met, ○ not started.
 | 4 | Row M prototype | per-account key derivation; canonical claim; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key | ✅ on the simulated chain, with an SLH-DSA stand-in for leanSPHINCS; not on a devnet |
 | 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure | ○ only stand-in proof bytes (§15) |
 | 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean | ✅ `gen_vectors.py --check` clean; PQ keygen pinned as golden, not independent |
-| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system (v7.3: leanVM, keccak256; Clean as the verification layer, Q-C); proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ◐ statement, address and binding specified; relation's circuit in Clean proved sound and complete (`lean/`, D32); no leanVM program, no proof, no ZK |
+| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system (v7.3: leanVM, keccak256; Clean as the verification layer, Q-C); proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ◐ v7.5: claim proven and verified locally with leanVM's prover, size and time measured, program proved sound in Lean against leanVM's semantics (`leanvm/`, D37); not zero knowledge; verification gas standing alone unknown (no EVM verifier); questions not asked |
 | 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z); and, on the EIP-8288 Magicians thread: (c) enabling leanSTARK dependencies (Row Z, pools); (d) whether `dependency_proof_gas` charges 30,000 per leanSPHINCS triple or is per scheme | posted, with this plan's reasoning | ○ |
 | 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test | ◐ README drafted; no fresh-clone smoke test |
 
 Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
 
-## 13. Open questions (v7.4)
+## 13. Open questions (v7.5)
 
-Q-C. **Clean for the Row Z circuit (new in v7.3)?** *v7.4: path 1 done (D32).* Next: path 4,
-     a leanVM program proved against leanVM's own Lean semantics to imply
-     `RowZ/Spec.lean`'s relation, since it connects the deployed prover to the spec. Path 2
-     (Clean → Plonky3, wrapped) stays the fallback; path 3 if zkSecurity / Verified-zkEVM are
-     interested. Report the `AbsorbBlock` finding to Clean only with the repo owner's
-     go-ahead. Still open: a general proof that the lane-level spec is keccak256.
+Q-C. **Clean for the Row Z circuit (new in v7.3)?** *v7.4: path 1 done (D32). v7.5: path 4
+     done (D37): the leanVM program is proved against leanVM's own semantics, so the prover
+     candidate and the spec are connected.* Path 2 (Clean → Plonky3, wrapped) stays the
+     fallback; path 3 if zkSecurity / Verified-zkEVM are interested. Report the `AbsorbBlock`
+     finding to Clean only with the repo owner's go-ahead. Still open for path 1: a general
+     proof that Clean's lane-level spec is keccak256 (path 4 proves the analogue over leanVM's
+     Keccak). Still open for path 4: zero knowledge, and the bytecode comparison.
 
 Q-Z. **Row Z's address form (new in v7.4).** 26508's `keccak256(0x50 ‖ verifier ‖ pk)[12:]`
      (a proposal) or EIP-8141's `CREATE2` born-keyed account (in the draft; first transaction
@@ -671,8 +706,8 @@ Q-W. **Blending target** (§7): Row M's migrating crowd now, aggregated proofs l
 
 Q-X. **Row Z's verifier.** *v7.3 default (D30): leanVM proof, EIP-8288 leanSTARK
      dependency; leanPCS as the alternative; keccak256 (D31).* Still open: enabling leanSTARK
-     in 8288, zero knowledge (leanVM claims none, v7.4), the field conflict, and the leanVM
-     program (§6.2; the circuit exists in Clean). Under EIP-8141 the public mempool admits only
+     in 8288, zero knowledge (leanVM claims none, v7.4), and the field conflict. The leanVM
+     program exists and is proved sound (v7.5, §6.2). Under EIP-8141 the public mempool admits only
      its own protocol verifiers' proofs, so a contract-verifier claim goes to a builder
      privately.
      *Original text:* protocol-level claim in the block STARK, or a contract verifier
@@ -806,9 +841,25 @@ from the double-check, open to revision:
 - **D35 — `0xf4` follows the profile's rule for experimental ids**: never in a receiver's list
   or paid on a public network; a public deployment takes a final `spend_id`.
 
+Round 10 (2026-12-22). D37 follows the repo owner's "go ahead with path 4". D36 is a draft
+choice made to write it, open to revision:
+
+- **D36 — Row Z's hash inputs are word-aligned**: each label is zero-padded to 32 bytes
+  (Solidity's `bytes32("...")`), and `claim_digest`'s lengths are `u64be`. Every field then
+  starts on a 16-byte boundary, so leanVM's `KECCAK` reads whole cells and the program
+  decomposes no byte. `C` hashes 64 bytes and `acct_commit` 96, one block each;
+  `claim_digest` hashes 160 bytes at EIP-8141's sizes, two blocks. The address form is
+  unchanged. Applied in `089f76b`, with vectors regenerated by the independent generator and
+  the Clean proofs rebuilt.
+- **D37 — the Row Z prover candidate is a hand-assembled leanISA program, proved against
+  leanVM's formal semantics** (`leanvm/`). It proves the one-input `claim_digest` form at
+  40/40 bytes. leanVM's own knowledge soundness enters as a hypothesis, which leanVM's proofs
+  discharge for its extractor. CI runs the prover, builds the proof, rejects `sorry`, and
+  checks that the end theorems use only Lean's three axioms.
+
 ## 15. First draft (v7.1)
 
-Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check), end to end, unreviewed:
+Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check; v7.5 `089f76b`, word-aligned inputs, `c22ab54`, the leanVM program, `c0944c5`, its Lean proof, and `8b74920`, docs), end to end, unreviewed:
 
 | path | what it holds |
 |---|---|
@@ -818,6 +869,7 @@ Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1
 | `tools/gen_vectors.py`, `vectors/spending/vectors.json` | independent Row M / Row Z vectors (HKDF and keccak self-tested against published values) |
 | `docs/why-sap.md`, `docs/cost.md`, `docs/row-z.md`, README, CI | from §3–§4 and §11 of this plan |
 | `lean/` (v7.4) | Row Z's relation and claim circuit in Clean, soundness and completeness proved; vectors and bridge checks; CI builds it and rejects `sorry` |
+| `leanvm/` (v7.5) | Row Z's claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal semantics, and its knowledge soundness from leanVM's; CI runs and checks both |
 
 What the tests show (simulated chain, stand-in scheme):
 - an ERC-8441 payment is scanned with the real ERC-8441 crate, claimed in place under Row M, an
@@ -833,6 +885,7 @@ Measured here, stand-in only: claim proof bytes **7,953** (ECDSA 65 + pk 32 + SL
 signature 7,856); sweep **7,888**. EIP-8141 fixes leanSPHINCS at 6,772 bytes. No gas.
 
 What the draft does not have: a devnet with frame transactions, any gas figure, a leanSPHINCS
-implementation, a Row Z prover (v7.4 has the circuit in Clean, proved, but no leanVM program),
+implementation, a zero-knowledge Row Z prover (v7.5 has the leanVM program, proved and
+measured, but leanVM's proofs are not zero knowledge),
 phase 1's census and wallet-team answers, and a choice on
 token-only accounts (Q-T), private routes (Q-Q) or recovery policy (Q-K).
