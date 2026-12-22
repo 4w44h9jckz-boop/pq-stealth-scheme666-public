@@ -34,9 +34,16 @@ DS_PQ_MASTER = b"pqsap/spend/pq-master/v1"
 DS_ZK_MSK = b"pqsap/spend/zk-msk/v1"
 DS_ACCT_KEY = b"pqsap/spend/acct-key/v1"
 DS_TWEAK = b"pqsap/tweak/v1"
-DS_ZK_C = b"pqsap/spend/zk-c/v1"
-DS_ZK_ACCT = b"pqsap/spend/zk-acct/v1"
-DS_ZK_CLAIM = b"pqsap/spend/zk-claim/v1"
+# Row Z hashes take their labels as 32-byte words: the ASCII text, zero-padded (Solidity's
+# `bytes32("...")`), so every field of their messages starts on a 16-byte boundary.
+def label32(text: bytes) -> bytes:
+    assert len(text) <= 32
+    return text + bytes(32 - len(text))
+
+
+DS_ZK_C = label32(b"pqsap/spend/zk-c/v1")
+DS_ZK_ACCT = label32(b"pqsap/spend/zk-acct/v1")
+DS_ZK_CLAIM = label32(b"pqsap/spend/zk-claim/v1")
 SLH_LABEL = b"SLH-DSA-SHA2-128s (stand-in for leanSPHINCS)"
 SLH_SEED_BYTES = 48
 # Placeholder verifier id (crates/spending/src/native.rs): 18 zero bytes, 0x50, 0xf4.
@@ -107,6 +114,11 @@ def row_m_case(name: str) -> dict:
     }
 
 
+def claim_digest(commit: bytes, sighash: bytes, new_pk: bytes) -> bytes:
+    lengths = len(sighash).to_bytes(8, "big") + len(new_pk).to_bytes(8, "big")
+    return vp.keccak256(DS_ZK_CLAIM + commit + lengths + sighash + new_pk)
+
+
 def row_z_case(name: str) -> dict:
     wallet_seed = label_bytes(f"{name}/wallet", 64)
     ss = label_bytes(f"{name}/ss")
@@ -116,7 +128,11 @@ def row_z_case(name: str) -> dict:
     address = vp.keccak256(b"\x50" + ZK_CLAIM_VERIFIER + commit)[12:]
     sighash = label_bytes(f"{name}/sighash")
     new_pk = label_bytes(f"{name}/new_pk")
-    digest = vp.keccak256(DS_ZK_CLAIM + commit + sighash + len(new_pk).to_bytes(4, "big") + new_pk)
+    digest = claim_digest(commit, sighash, new_pk)
+    # EIP-8141's sizes: a 40-byte signing hash and a 40-byte leanSPHINCS key. The leanVM claim
+    # program (leanvm/) is built for these.
+    sighash40 = label_bytes(f"{name}/sighash40", 40)
+    new_pk40 = label_bytes(f"{name}/new_pk40", 40)
     return {
         "name": name,
         "wallet_seed": wallet_seed.hex(),
@@ -129,6 +145,9 @@ def row_z_case(name: str) -> dict:
         "claim_sighash": sighash.hex(),
         "claim_new_pk": new_pk.hex(),
         "claim_public_digest": digest.hex(),
+        "claim40_sighash": sighash40.hex(),
+        "claim40_new_pk": new_pk40.hex(),
+        "claim40_public_digest": claim_digest(commit, sighash40, new_pk40).hex(),
     }
 
 

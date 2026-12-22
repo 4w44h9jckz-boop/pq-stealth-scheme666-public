@@ -57,12 +57,21 @@ fn row_z_rows() {
         assert_eq!(row_z::address(&c, &ss).to_vec(), h(v, "address"));
         let public = ClaimPublic {
             acct_commit: h32(v, "acct_commit"),
-            sighash: h32(v, "claim_sighash"),
+            sighash: h(v, "claim_sighash"),
             new_pk: h(v, "claim_new_pk"),
         };
         assert_eq!(public.digest(), h32(v, "claim_public_digest"));
         assert!(row_z::relation_holds(&public, msk.expose(), &ss));
         assert!(!row_z::relation_holds(&public, &[0; 32], &ss));
+        // EIP-8141's sizes (40-byte signing hash and key), the leanVM program's.
+        let public40 = ClaimPublic {
+            acct_commit: h32(v, "acct_commit"),
+            sighash: h(v, "claim40_sighash"),
+            new_pk: h(v, "claim40_new_pk"),
+        };
+        assert_eq!(public40.sighash.len(), 40);
+        assert_eq!(public40.new_pk.len(), 40);
+        assert_eq!(public40.digest(), h32(v, "claim40_public_digest"));
     }
 }
 

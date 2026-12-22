@@ -21,11 +21,12 @@ ECDSA available for never-seen keys after any cutoff. Row Z needs neither:
 ```
 public:   acct_commit, sighash, pq_pk          (or claim_digest over the three)
 private:  msk, ss
-relation: acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
+relation: acct_commit = keccak256(label("pqsap/spend/zk-acct/v1") ‖ keccak256(label("pqsap/spend/zk-c/v1") ‖ msk) ‖ ss)
 ```
 
-The relation is two hash invocations over at most 86 bytes of input, which is a small
-circuit. `sighash` and `pq_pk` are bound only as public inputs, so a proof made for one key
+`label(s)` is the text zero-padded to 32 bytes, so every field sits on a 16-byte boundary
+(spec §4.1). The relation is two hash invocations, over 64 and 96 bytes, one Keccak block each,
+which is a small circuit. `sighash` and `pq_pk` are bound only as public inputs, so a proof made for one key
 cannot install another. The test `row_z_claims_resist_outsiders_and_front_running` checks this
 with the stand-in proof.
 

@@ -66,7 +66,7 @@ interpreted as described in RFC 2119 and RFC 8174.
   the agile KEM suites profile (its Sections 3 and 10). A wallet that claims an ERC-8441 or
   ERC-5564 scheme 1 address uses that scheme's `ss` and `stealth_sk` instead (Section 6).
 - `SHA3-256`, `keccak256` as in that profile. `HKDF` is HKDF-SHA-256 (RFC 5869).
-- `‖` is concatenation. `u8(x)` and `u32be(x)` are one byte, and four big-endian bytes.
+- `‖` is concatenation. `u8(x)` and `u64be(x)` are one byte and eight big-endian bytes.
 - **PQ scheme** is the signature scheme of the protocol's hash-based verifier: a label
   `LABEL` (ASCII, at most 255 bytes) and a deterministic key generation from a seed of
   `SEED_BYTES` bytes. **[open]** leanSPHINCS's label, seed length and key generation are
@@ -164,8 +164,13 @@ any chain without `ZK_CLAIM_VERIFIER`. A public deployment takes a final `spend_
 
 ```
 msk     = HKDF(salt = "pqsap/spend/zk-msk/v1", ikm = wallet_seed, info = "", L = 32)
-C       = keccak256("pqsap/spend/zk-c/v1" ‖ msk)
+C       = keccak256(label("pqsap/spend/zk-c/v1") ‖ msk)
 ```
+
+`label(s)` is the ASCII text `s` zero-padded to 32 bytes (Solidity's `bytes32("...")`). Every
+field of this row's hashed messages therefore starts on a 16-byte boundary, which is how a
+leanVM `KECCAK` reads a message: two 64-bit lanes to a memory cell. A field off that grid would
+cost the claim program a bit decomposition to shift it.
 
 | `spend_id` | one-time address the sender pays | key that spends | `spend_pk` |
 |---|---|---|---|
@@ -176,7 +181,7 @@ C       = keccak256("pqsap/spend/zk-c/v1" ‖ msk)
 From public `C` and `ss`, by sender and scanner alike:
 
 ```
-acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)
+acct_commit = keccak256(label("pqsap/spend/zk-acct/v1") ‖ C ‖ ss)
 address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]
 ```
 
@@ -194,14 +199,19 @@ Public inputs: `acct_commit`, the claim transaction's signature hash `sighash`, 
 `pq_pk`. Private inputs: `msk`, `ss`. Statement:
 
 ```
-acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
+acct_commit = keccak256(label("pqsap/spend/zk-acct/v1") ‖ keccak256(label("pqsap/spend/zk-c/v1") ‖ msk) ‖ ss)
 ```
 
 A proof system that takes one public input uses
 
 ```
-claim_digest = keccak256("pqsap/spend/zk-claim/v1" ‖ acct_commit ‖ sighash ‖ u32be(len(pq_pk)) ‖ pq_pk)
+claim_digest = keccak256(label("pqsap/spend/zk-claim/v1") ‖ acct_commit
+                         ‖ u64be(len(sighash)) ‖ u64be(len(pq_pk)) ‖ sighash ‖ pq_pk)
 ```
+
+leanVM's public input is one 32-byte digest, so the leanVM claim program proves the statement
+with `claim_digest` as its public input (`leanvm/`, for EIP-8141's 40-byte `sighash` and
+`pq_pk`).
 
 The claim transaction is:
 

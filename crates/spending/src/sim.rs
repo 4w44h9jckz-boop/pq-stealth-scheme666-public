@@ -175,7 +175,7 @@ impl<P: PqScheme> Chain<P> {
                     if codeless_address(VerifierId::ZkClaim, &commit) != b.account {
                         return Err(Refusal::BadClaim);
                     }
-                    let public = ClaimPublic { acct_commit: commit, sighash: *h, new_pk: k.pk.clone() };
+                    let public = ClaimPublic { acct_commit: commit, sighash: h.to_vec(), new_pk: k.pk.clone() };
                     return if InsecureClearProof::verify(&public, &p.data) { Ok(()) } else { Err(Refusal::BadClaim) };
                 }
                 // An EOA: ECDSA, subject to the cutoff.

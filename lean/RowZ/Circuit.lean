@@ -13,7 +13,7 @@ private:  msk, ss     (32 bytes each)
 relation: acct_commit = keccak256(dsAcct ‖ keccak256(dsC ‖ msk) ‖ ss)
 ```
 
-Each hash is one Keccak block (the messages are 51 and 86 bytes). From the zero state,
+Each hash is one Keccak block (the messages are 64 and 96 bytes). From the zero state,
 absorbing one block is placing its 17 rate lanes in the state, so the circuit is two calls of
 Clean's verified `Permutation` gadget. The message bytes and the Keccak padding are wired into
 the lanes' 8-bit limbs, the private inputs are range-checked as bytes, and the output is
@@ -45,9 +45,11 @@ instance : Fact (p > 512) := .mk (by linarith [p_large_enough.elim])
 
 /-! ## Message layout, generic in the element type -/
 
-/-- Domain separators as byte values. -/
-def dsCNat : List ℕ := [112, 113, 115, 97, 112, 47, 115, 112, 101, 110, 100, 47, 122, 107, 45, 99, 47, 118, 49]
-def dsAcctNat : List ℕ := [112, 113, 115, 97, 112, 47, 115, 112, 101, 110, 100, 47, 122, 107, 45, 97, 99, 99, 116, 47, 118, 49]
+/-- Domain separators as byte values: the labels, zero-padded to 32 bytes. -/
+def dsCNat : List ℕ := [112, 113, 115, 97, 112, 47, 115, 112, 101, 110, 100, 47, 122, 107, 45, 99, 47, 118, 49,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+def dsAcctNat : List ℕ := [112, 113, 115, 97, 112, 47, 115, 112, 101, 110, 100, 47, 122, 107, 45, 97, 99, 99, 116, 47,
+  118, 49, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 theorem dsCNat_eq : dsCNat = dsC.toList.map UInt8.toNat := by native_decide
 theorem dsAcctNat_eq : dsAcctNat = dsAcct.toList.map UInt8.toNat := by native_decide
