@@ -4,7 +4,12 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-Status: **DRAFT v7.1 (2026-12-22).** v7.1 records the first end-to-end draft on
+Status: **DRAFT v7.2 (2026-12-22).** v7.2 accounts for EIP-8288 aggregation in cost (§11.1):
+post-quantum authorisation becomes cheap for SAP **and for pools**, which removes most of
+SAP's gas advantage (§3.3 item 6, D27). It makes Row Z affordable if leanSTARK dependencies
+are enabled, but does not hide Row Z claims (D28). Phase 8 gains two asks.
+
+v7.1: v7.1 records the first end-to-end draft on
 `claude/gifted-clarke-3010xr` (§15) and one finding it surfaced: **after a CRQC, a delegated
 scanner can spend unclaimed Row M accounts** (§6.1, D23). Phase status is in §12; new open
 question Q-D, new decisions D23–D26.
@@ -99,7 +104,8 @@ review or be dropped.
    to oneself, and its post-quantum form needs a contract change (§4.3).
 6. **The fewest post-quantum dependencies of any option that pays strangers:** a KEM
    (ERC-8441) and a PQ account (Hegota). No post-quantum proof system. Tornado-style pools need
-   no KEM, but they cannot pay a stranger.
+   no KEM, but they cannot pay a stranger. *v7.2: under EIP-8288 this is no longer a gas
+   advantage (§11.1), only one of what must be built, deployed and trusted.*
 
 ### 3.4 What SAP does not give, or does worse
 
@@ -443,7 +449,50 @@ Points that matter more than the gas:
 - **SAP's PQ cost is per account and paid once** if the recipient sweeps; its open number is
   the claim transaction, which phase 5 measures.
 
-## 12. Phases (v7.1)
+### 11.1 With EIP-8288 aggregation (v7.2)
+
+EIP-8288 (Draft, 2026-06-03, Buterin and Coratger; no fork named, after Hegota per the
+sources) replaces on-chain post-quantum signatures with 96-byte dependency triples in a
+`DEP_VERIFY` frame. One recursive STARK per block proves them, built by mempool nodes and the
+builder. The charges are:
+
+- 3,000 gas per leanSPHINCS dependency, or 30,000 per leanSTARK dependency, as execution;
+- `dependency_proof_gas` = 30,000 per triple, in intrinsic gas.
+
+The 30,000 is charged for every scheme as written; both readings are carried.
+
+Authorisation component only. These are estimates from `tools/cost_estimates.py`, embedded in
+`docs/cost.md` on the draft branch:
+
+| component | in the clear | under EIP-8288 |
+|---|---|---|
+| one leanSPHINCS signature | 230,000–320,000 | 6,000–36,840 |
+| Row M claim (ECDSA once + leanSPHINCS) | 233,000–325,600 | 9,000–42,440 |
+| Row M sweep / later spend | 230,000–320,000 | 6,000–36,840 |
+| Row Z claim (claim STARK + leanSPHINCS) | ≥ 5.5M–21.3M calldata alone, plus "many millions" to verify | 36,000–100,680, **if leanSTARK is enabled (reserved in the draft)** |
+| a pool's PQ proof (one STARK), proof part | ≥ 5.2M–21.0M calldata alone, plus verification | 30,000–63,840, same condition |
+
+Inputs are EIP-8288's figures: hash-based signature ~2–3 kB and 150k–200k gas to verify, STARK
+over 128 kB up to 512 kB. Calldata is costed at EIP-7623's 40 gas per byte. The in-the-clear
+leanSPHINCS range brackets the 26490 author's ~290k.
+
+Consequences:
+- **SAP's post-quantum spend becomes ordinary-priced**, and it fits the mempool's 100k
+  validation budget.
+- **The pools' "unknown PQ proof cost" also becomes small**, so SAP keeps no meaningful gas
+  advantage there (D27). Its case rests on the non-gas items of §3.3: no shared pool,
+  operator, setup, fee or admin role, and per-account risk.
+- **Row Z goes from millions to ~36k–101k**, conditional on leanSTARK dependencies, which the
+  draft reserves. One STARK per transaction (`MAX_STARKS_PER_TX = 1`) fits one claim per
+  transaction.
+- **Row Z claims are not hidden by aggregation.** The triple shows the circuit's
+  verification-key hash (D28).
+- **The cost moves to the network.** Signatures and STARKs cross the mempool in wrappers; the
+  builder carries ~256 kB per second and the block one aggregate of up to 1 MiB.
+- Private-route claims rely on builders aggregating dependencies themselves. The EIP says
+  this is the same task as for mempool nodes, but private submission is not covered.
+
+## 12. Phases (v7.2)
 
 Status after the first draft (§15): ✅ exit criterion met, ◐ drafted but exit criterion not
 met, ○ not started.
@@ -458,12 +507,12 @@ met, ○ not started.
 | 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure | ○ only stand-in proof bytes (§15) |
 | 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean | ✅ `gen_vectors.py --check` clean; PQ keygen pinned as golden, not independent |
 | 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system; proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ○ statement, address and binding specified; relation checked in the clear |
-| 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z) | posted, with this plan's reasoning | ○ |
+| 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z); and, on the EIP-8288 Magicians thread: (c) enabling leanSTARK dependencies (Row Z, pools); (d) whether `dependency_proof_gas` charges 30,000 per leanSPHINCS triple or is per scheme | posted, with this plan's reasoning | ○ |
 | 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test | ◐ README drafted; no fresh-clone smoke test |
 
 Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
 
-## 13. Open questions (v7.1)
+## 13. Open questions (v7.2)
 
 Q-D. **Delegated scanning after a CRQC (new in v7.1).** D23 makes the wallet stop delegating
      Row M scanning once a CRQC is feared. Is that workable for wallets whose users rely on a
@@ -492,7 +541,8 @@ Q-V. **Protocol asks** (phase 8): (a) the cutoff exemption for never-seen keys (
 Q-W. **Blending target** (§7): Row M's migrating crowd now, aggregated proofs later (Row Z).
      Settled by D18 unless ML-DSA returns.
 
-Q-X. **Row Z's verifier**: protocol-level claim in the block STARK, or a contract verifier
+Q-X. **Row Z's verifier**: protocol-level claim in the block STARK (v7.2: concretely an
+     EIP-8288 leanSTARK dependency, reserved in its draft), or a contract verifier
      until then? And which hash inside the proof? Default: specify the statement abstractly,
      prototype with a contract verifier, ask for the protocol route (Q-V b).
 
@@ -590,9 +640,18 @@ record choices the draft made, which stay open to revision:
   `0xf4` in the profile's experimental range until its verifier exists. Labels use the
   profile's `pqsap/` prefix and SHA3-256 outside the proof (Q-X decides inside).
 
+Round 7 (2026-12-22, accounting for EIP-8288 on the repo owner's request; open to revision):
+
+- **D27 — cost is shown with and without EIP-8288**, from one script with stated inputs. Under
+  EIP-8288, SAP is not argued to be cheaper than PQ pools in gas; the motivation rests on the
+  non-gas properties of §3.3.
+- **D28 — aggregation makes Row Z cheap, not invisible.** Hiding Row Z claims needs a circuit
+  shared with other uses, or protocol-level claim statements (Q-V b). D18 stands with that
+  caveat.
+
 ## 15. First draft (v7.1)
 
-Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`), end to end, unreviewed:
+Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost), end to end, unreviewed:
 
 | path | what it holds |
 |---|---|
