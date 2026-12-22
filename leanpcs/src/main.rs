@@ -49,7 +49,7 @@ const LOG_ROWS: usize = 18;
 
 /// The PIOP contract's address, in the proof frame's key: a placeholder, as the spec's
 /// `ZK_CLAIM_VERIFIER` is (`0x…50f4`).
-const PIOP: [u8; 20] = address(0xf4);
+const ROWZ_PIOP: [u8; 20] = address(0xf4);
 /// Another PIOP contract's address, for the refusals.
 const OTHER_PIOP: [u8; 20] = address(0xf5);
 
@@ -258,7 +258,7 @@ fn prove_row(s: &Setup, row: &Row, failures: &mut usize) -> (Measured, Statement
         failures,
     );
 
-    let st = statement(row.acct, row.digest, PIOP);
+    let st = statement(row.acct, row.digest, ROWZ_PIOP);
     let t = Instant::now();
     let prover::Proved {
         proof,
@@ -344,7 +344,7 @@ fn main() -> ExitCode {
     let t_index = t.elapsed().as_secs_f64();
     let contract = evm::v5z::contract(LOG_ROWS, &commitment);
     let mut chain = Chain::default();
-    chain.install(Address::from(PIOP), &contract.code);
+    chain.install(Address::from(ROWZ_PIOP), &contract.code);
     println!(
         "Row Z on leanPCS (v5d), 2^{LOG_ROWS} rows: {} for the inputs and the two hashes, {} used, {} padding; \
          tables 2^{:?} (W, index, T); threads {threads}",
@@ -401,7 +401,7 @@ fn main() -> ExitCode {
     let (st0, proof0, openings0, pcs0) = &proofs[0];
     let (st1, ..) = &proofs[1];
     // Another account: row 1's acct_commit with row 0's proof.
-    let other_acct = statement(st1.y, st0.root, PIOP);
+    let other_acct = statement(st1.y, st0.root, ROWZ_PIOP);
     check(
         !accepted(s, &other_acct, proof0, openings0),
         "a proof does not verify for another acct_commit",
@@ -413,7 +413,7 @@ fn main() -> ExitCode {
         &mut failures,
     );
     // Front-running: the same account, another transaction's claim digest.
-    let other_tx = statement(st0.y, st1.root, PIOP);
+    let other_tx = statement(st0.y, st1.root, ROWZ_PIOP);
     check(
         !accepted(s, &other_tx, proof0, openings0),
         "a proof does not verify for another claim digest (sighash, pq_pk)",

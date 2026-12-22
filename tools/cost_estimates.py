@@ -35,11 +35,23 @@ EIP-8288 inputs (quoted from the EIP):
 - EIP-8288 still describes a 32-byte leanSPHINCS key; EIP-8141 now has 40 bytes. The triple
   is taken as 96 bytes, as EIP-8288 states.
 
-This repository's measurement:
+leanPCS inputs (draft EIP, branch zk-with-basic-WHIR at f1c94d54, 2026-12-21; main's draft
+of 2026-12-19 charged PCS_STATEMENT_GAS = 60,000 instead):
+- PCS_GAS = 5,000 per leanPCS proof frame, in EIP-8288's dependency_proof_gas, whatever its
+  number of PCS claims. A frame pays max(standard, floor), floor = 64 * len(data) + PCS_GAS.
+- The openings never reach a transaction: the sender proves them client side and sends them in
+  an EIP-8288 wrapper. leanPCS exists only with EIP-8288, so it has no in-the-clear column.
+- leanPCS's own measurement (its AGENTS.md, "Numbers"): its zero-knowledge Keccak-256 Merkle
+  membership (depth 32), one proof frame of 386 bytes, 29,704 gas (the floor binds).
+
+This repository's measurements:
 - leanvm/ proves the Row Z claim program with leanVM's prover (`cargo run --release`): the
   proof is 111,440 bytes at rate 1/16 and 190,792 at rate 1/2 (row 0; the other rows are
   within 3 kB at rate 1/2). It is not zero knowledge, and no EVM verifier for it exists, so the
   in-the-clear figure is its bytes at FLOOR alone.
+- leanpcs/ proves the Row Z claim with leanPCS's zero-knowledge prover and runs its PIOP
+  contract on revm (`cargo run --release`): a proof frame of 386 bytes, PIOP execution 11,007
+  gas, standard 24,411-24,423, floor 29,704, which binds.
 """
 
 from __future__ import annotations
@@ -61,14 +73,9 @@ ECDSA_PROOF = (3_000, 3_000 + 65 * PROOF_FLOOR)  # SECP256K1_VERIFIER; + 65 B pr
 SIG_VERIFY = 23_500             # EIP-8141 LEANSPHINCS_VERIFIER
 SIG_BYTES = 6_772               # EIP-8141 leanSPHINCS signature
 
-# leanPCS (draft EIP, created 2026-11-01): PCS_STATEMENT_GAS = 60,000 per statement,
-# aggregated under EIP-8288; the PIOP runs in an EVM contract. Its only PIOP figures are for
-# other statements (Keccak Merkle membership; 128 leanXMSS signatures) under an earlier
-# design, "to be measured again": PIOP gas 20,085 and 40,396, calldata 273 and 577 bytes.
-# The draft sets no proof floor of its own, so its bytes are taken at FLOOR.
-PCS_STATEMENT = 60_000
-PIOP_GAS = (20_085, 40_396)
-PIOP_BYTES = (273, 577)
+# leanPCS proof frames (PCS_GAS = 5,000 included; the floor binds for both).
+LEANPCS_ROW_Z_FRAME = 29_704    # measured, leanpcs/: 64 * 386 + 5,000
+LEANPCS_POOL_FRAME = 29_704     # leanPCS's measurement of its membership example
 
 STARK_BYTES = (128 * 1024, 512 * 1024)
 LEANVM_CLAIM_BYTES = (111_440, 190_792)  # measured, leanvm/ (rates 1/16 and 1/2)
@@ -117,12 +124,15 @@ def rows():
         ("Row Z claim, the measured leanVM proof (`leanvm/`, not zero knowledge) + leanSPHINCS proof of possession",
          f"≥ {fmt(add(leanvm_claim_calldata(), clear))} (calldata only; no EVM verifier exists)",
          fmt(add(sdep, dep))),
-        ("Row Z claim via leanPCS (PIOP figures from other statements, old design)",
-         "—",
-         fmt(add((PCS_STATEMENT, PCS_STATEMENT), PIOP_GAS, (PIOP_BYTES[0] * FLOOR, PIOP_BYTES[1] * FLOOR), dep))),
+        ("Row Z claim via leanPCS, measured (`leanpcs/`, zero knowledge) + leanSPHINCS proof of possession",
+         "— (leanPCS exists only with EIP-8288)",
+         fmt(add((LEANPCS_ROW_Z_FRAME, LEANPCS_ROW_Z_FRAME), dep))),
         ("a pool's post-quantum proof (one STARK), proof part only",
          f"≥ {fmt(stark_clear_calldata())} (calldata only; verification 'many millions')",
          fmt(sdep)),
+        ("a pool's post-quantum proof via leanPCS (leanPCS's Merkle membership, measured there), proof part only",
+         "— (leanPCS exists only with EIP-8288)",
+         fmt((LEANPCS_POOL_FRAME, LEANPCS_POOL_FRAME))),
     ]
 
 

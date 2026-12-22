@@ -1,13 +1,16 @@
 # Row Z: the zero-knowledge claim
 
-**Status: design, with a verified circuit and a leanVM claim program proved sound.**
-`crates/spending/src/row_z.rs` holds the address form and checks the relation in the clear
-(`relation_holds`). `InsecureClearProof` puts the witness in the clear so that the simulated
-chain can run a claim. It reveals `msk` and exists only for tests. `lean/` holds the relation's
-circuit in Clean, with machine-checked soundness and completeness (path 1, below). `leanvm/`
-holds the claim as a leanVM program. leanVM's prover proves and verifies it, and a Lean proof
-against leanVM's own formal semantics shows that every valid execution implies the claim
-(path 4, below). leanVM's proofs are not zero knowledge, so the claim is not private yet.
+**Status: design, with a verified circuit, a leanVM claim program proved sound, and a
+zero-knowledge claim on leanPCS.** `crates/spending/src/row_z.rs` holds the address form and
+checks the relation in the clear (`relation_holds`). `InsecureClearProof` puts the witness in
+the clear so that the simulated chain can run a claim. It reveals `msk` and exists only for
+tests. `lean/` holds the relation's circuit in Clean, with machine-checked soundness and
+completeness (path 1, below). `leanvm/` holds the claim as a leanVM program. leanVM's prover
+proves and verifies it, and a Lean proof against leanVM's own formal semantics shows that every
+valid execution implies the claim (path 4, below). leanVM's proofs are not zero knowledge.
+`leanpcs/` proves the claim in zero knowledge with leanPCS's prover and checks it with
+leanPCS's PIOP contract on revm, in a 386-byte proof frame that pays 29,704 gas (path 5,
+below). leanPCS is a draft EIP and unreviewed code, so the claim is not deployable yet.
 
 ## Why it exists
 
@@ -50,14 +53,15 @@ claims 128-bit ROM soundness. The proof reaches the chain in one of two ways:
 | route | what goes on chain | cost of a claim (estimate, `cost.md`) | status |
 |---|---|---|---|
 | EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–105,288 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
-| leanPCS (draft EIP, 2026-11-01) | the PIOP checked by an EVM contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at 60,000 gas | 103,557–176,468 with the proof of possession, from leanPCS's old figures for other statements | draft; the prototype is not zero knowledge; its README warns it is unreviewed |
+| leanPCS (draft EIP; branch `zk-with-basic-WHIR`, 2026-12-21) | one proof frame, its PIOP checked by Row Z's contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at `PCS_GAS` = 5,000 | 35,704–68,848 with the proof of possession, **measured** (`leanpcs/`, path 5) | draft; zero knowledge for this circuit (path 5); its README warns it is unreviewed |
 
-Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. Neither
-leanVM's README nor its Lean formalization claims zero knowledge (read 2026-12-22); leanPCS
-specifies a zero-knowledge variant of WHIR, and its prototype is not zero knowledge. leanVM's
-published figures are for signature aggregation (for example, 500 leanSPHINCS signatures:
-362.0 KiB, 1.238 s to prove on an M4 Max), not for a statement like this one. Phase 7 measures
-it.
+Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. leanVM's
+proofs are not: neither its README nor its Lean formalization claims it (read 2026-12-22).
+leanPCS's version 1 is plain WHIR, which is not zero knowledge either, but an application gets
+zero knowledge from what it commits: its membership example masks its tables and pads its
+circuit with random rows, and path 5 runs that prover on Row Z's circuit. leanVM's published
+figures are for signature aggregation (for example, 500 leanSPHINCS signatures: 362.0 KiB,
+1.238 s to prove on an M4 Max), not for a statement like this one; path 4 measures it.
 
 **Visibility.**
 - Under the leanSTARK route, the triple carries the claim circuit's `vk_hash`.
@@ -104,10 +108,13 @@ same spec.
 | 2. Clean → Plonky3, wrapped in a STARK for the leanSTARK route | the verified circuit itself on chain, via EIP-8288 (its Rationale allows client-side wrapping) | a recursion layer; larger prover cost |
 | 3. contribute to Clean | a keccak256 sponge gadget, a binary-field / leanVM backend | the most work, shared with every Keccak user |
 | **4. leanVM's own Lean formalization (done, `leanvm/`)** | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
+| **5. leanPCS's zero-knowledge PIOP with Row Z's circuit (done, `leanpcs/`)** | the claim proved in zero knowledge and checked by leanPCS's PIOP contract on revm, with its gas measured | the circuit is tested on the vectors, not proved; leanPCS's own Lean proofs cover its membership circuit on its previous PCS |
 
 Path 4 became visible on reading leanVM's repository for this check, after path 1 was
 chosen. It is now done (see "The claim program in leanVM" below), and it closes trust-base
-items 1, 4 and 5 for the leanVM program.
+items 1, 4 and 5 for the leanVM program. Path 5 came from leanPCS's membership example
+(2026-12-22), which proves a Merkle opening and a preimage opening in zero knowledge: Row Z's
+relation is that preimage opening without the tree.
 
 ### What `lean/` holds
 
@@ -228,13 +235,101 @@ against the relation; item 5 is inside the proved statement. The Clean circuit a
 program share the spec and the vectors, not a proof: Clean's Keccak and leanVM's are separate
 Lean definitions, on toolchains v4.35.0 and v4.36.0.
 
+## The claim on leanPCS (path 5)
+
+leanPCS (`leanEthereum/leanPCS`, its draft EIP; branch `zk-with-basic-WHIR` at `f1c94d54`,
+2026-12-21) splits a STARK in two. The PIOP is checked by a contract in the EVM; the PCS
+openings are aggregated under EIP-8288. On that branch, version 1 of its PCS is leanVM's plain
+WHIR, and an application gets zero knowledge from what it commits. Its example, a
+zero-knowledge Keccak-256 Merkle membership (v5d), masks its two tables, pads its circuit with
+random rows, and generates its PIOP contract from its verifier for a given circuit.
+
+`leanpcs/` runs that prover and that contract unchanged on Row Z's circuit, built with
+leanPCS's own circuit builder (one gate `V = Y + C + X·C` a row, Keccak-f[1600] on bits):
+
+- **the circuit:** `msk`, `ss` and the claim digest as 768 free bits; `C` (one Keccak-f over
+  `label ‖ msk`) and `acct_commit` (one Keccak-f over `label ‖ C ‖ ss`). That is 226,770 rows;
+  with the packing rows and 34,870 random padding rows it fills 2^18, where the membership
+  example's 34 permutations fill 2^22;
+- **the public values:** the membership statement's two 32-byte slots, `acct_commit` and
+  `claim_digest` (spec §4.3, 40-byte `sighash` and `pq_pk`). They are the frame's message,
+  which the PIOP absorbs before any challenge;
+- **the prover:** leanPCS's `prove`, with fresh randomness. It makes three PCS claims (`W` at
+  2^22 words, the index at 2^20, `T` at 2^24) and opens each table once;
+- **the contract:** leanPCS's v5d contract, generated for this circuit's index (4,567 bytes,
+  307 `FIELD_MUL`s).
+
+**Measured** (`cd leanpcs && cargo run --release`, the 4-vCPU container of path 4, AVX-512;
+three runs over the four rows):
+
+| | |
+|---|---|
+| prover | 0.46–0.53 s (reduction 0.23–0.29 s, openings 0.19–0.27 s) |
+| verifier | 0.04 ms, plus 24–27 ms for the three openings |
+| proof frame | 386 bytes: claim 98, statement 40, transcript 248 |
+| gas | PIOP execution 11,007; standard 24,411–24,423; floor 29,704, which binds |
+| openings | about 405, 345 and 444 kB, sent in the EIP-8288 wrapper, never on chain |
+
+leanPCS measures its membership example at the same 386 bytes and 29,704 gas: the frame does
+not grow with the circuit, and the floor binds. Its prover takes 2.15 s there, on 8 cores, for
+2^22 rows. The draft adds 0.1 s per claim for proving the openings client side.
+
+The run checks, on every row:
+
+- the circuit's `C` and `acct_commit` against the vectors;
+- the Rust verifier and the three openings;
+- `pcs_statement` of the claims, which is what the block proves;
+- `LEANPCS_VERIFIER` with the contract on revm, which accepts the frame and refuses it with one
+  gas less.
+
+The refusals:
+
+- a proof does not verify for another `acct_commit`, for another claim digest (front-running),
+  or for another PIOP's key;
+- it does not verify with one bit flipped, or with another proof's openings;
+- a wrong `msk` or `ss` gives no accepted proof.
+
+**The deployable form.** EIP-8141's way for a proof to sign its transaction is a frame with
+`key = piop ‖ piop_key` and 40 zero message bytes, which the protocol resolves to the signing
+hash. For Row Z that is `key = ROWZ_PIOP ‖ acct_commit`, and the circuit's one public value is
+`acct_commit`. Three things follow:
+
+- the signing hash binds `pq_pk`, because the frame that installs it is signed, so
+  `claim_digest` is not needed;
+- the account's check is the draft's standard one (`HASCLAIM` on `0x3428 ‖ piop_id ‖ signing
+  hash`);
+- the frame is 4 bytes shorter (382 bytes, 29,448 gas).
+
+leanPCS's code accepts only the membership layout (`k = 32`, `m = 64`), so the prototype uses
+that layout. The deployable form needs leanPCS's statement and contract to take a 52-byte key
+and a 40-byte message.
+
+**Why not leanVM by recursion.** leanPCS also verifies leanVM proofs (π2), which would carry
+path 4's program as it is. That route is not zero knowledge: leanPCS's recursion spec says π2
+needs none, since π1 (leanVM's proof) has none. The private route is therefore a circuit of its
+own, as here.
+
+**What is not proved (the trust base of path 5).**
+
+1. That the circuit computes the relation. It is leanPCS's Keccak gadget, wired here and
+   checked on the four rows, not proved. Paths 1 and 4 prove their own encodings of the
+   relation; neither covers this circuit.
+2. leanPCS's protocol on its current PCS. Its Lean proofs cover its v5z/v5c protocol, for its
+   membership circuit, on its previous PCS: knowledge soundness with no hypothesis, and zero
+   knowledge over plain WHIR under one evaluated hypothesis (`WiringCheck5`). leanPCS states
+   that its deployed v5d "rests on tests". `Index::new` asserts the pole condition that
+   soundness needs, and it holds for this circuit. `WiringCheck5` is evaluated for leanPCS's
+   own circuit only, not for this one.
+3. leanPCS's code. Its README warns that it is unreviewed, and it is pinned at a branch head.
+4. The deployable form above, which is not built.
+
 ## Open (phase 7)
 
 | question | options | what decides it |
 |---|---|---|
 | hash inside the proof (Q-X) | **keccak256 (chosen in the draft)**: leanVM proves Keccak natively (a `KECCAK` operation, proved by GKR) | settled unless the proof route changes |
-| verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–105k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
-| proof system | hash-based (WHIR in leanVM), so the claim is post-quantum | measured for this statement (path 4): 111,440–190,792 bytes, so a standalone claim on L1 is ~7.1M–12.2M gas in calldata alone at EIP-8141's 64 gas per byte. Zero knowledge is what is missing |
+| verifier (Q-X) | **a leanPCS PIOP contract (measured, path 5: 29,704 gas a claim, ~36k–69k with the proof of possession)**; a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–105k if enabled, `cost.md`) | whether leanPCS and EIP-8288 ship, and which of leanPCS's drafts (`PCS_GAS` 5,000 on `zk-with-basic-WHIR`, `PCS_STATEMENT_GAS` 60,000 on main) |
+| proof system | hash-based (WHIR), so the claim is post-quantum | measured for this statement. Path 4 (leanVM): 111,440–190,792 bytes, not zero knowledge, ~7.1M–12.2M gas in calldata alone standing on L1. Path 5 (leanPCS): zero knowledge, a 386-byte frame, prover ~0.5 s |
 | verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations). Under EIP-8288 the claim's triple also shows the circuit's verification-key hash, so a shared circuit is needed as well |
 | does Row M remain (Q-Y) | yes, for existing stealth EOAs and while the exemption holds | — |
 
@@ -244,15 +339,20 @@ Done:
 
 - the relation and a circuit for it in Clean, proved sound and complete (`lean/`);
 - the relation as a leanVM program, proved and verified locally with sizes and times recorded,
-  and proved sound against leanVM's formal semantics (`leanvm/`).
+  and proved sound against leanVM's formal semantics (`leanvm/`);
+- the relation as a leanPCS circuit, proved in zero knowledge with leanPCS's prover and checked
+  by its PIOP contract on revm, with gas measured (`leanpcs/`).
 
 Next:
 
-1. Zero knowledge: a zero-knowledge leanVM or leanPCS prover. This is leanVM's and leanPCS's
-   work; the claim program does not change.
-2. Compare the bytecode leanVM's verifier commits to with `bytecodeWords RowZVm.program`
+1. The deployable leanPCS form: a 52-byte key (`ROWZ_PIOP ‖ acct_commit`) and the signing hash
+   as message, in leanPCS's statement and contract. That is leanPCS's code to change, or a fork
+   of it here.
+2. Prove that the leanPCS circuit computes the relation (path 5, trust-base item 1), and
+   evaluate leanPCS's zero-knowledge hypothesis (`WiringCheck5`) on it.
+3. Compare the bytecode leanVM's verifier commits to with `bytecodeWords RowZVm.program`
    (trust-base item 2 of path 4).
-3. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
+4. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
    `InsecureClearProof`.
-4. Ask the 26495, 26508 and EIP-8288 authors about claims as protocol-level statements
-   (phase 8).
+5. Ask the leanPCS, 26495, 26508 and EIP-8288 authors about claims as protocol-level
+   statements (phase 8).

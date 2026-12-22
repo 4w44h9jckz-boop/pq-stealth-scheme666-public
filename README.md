@@ -22,8 +22,8 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | funds depend on the KEM | until the claim | no |
 | needs from the protocol | an ECDSA cutoff that exempts never-seen keys | a claim verifier (none yet) |
 | existing ERC-8441 / ERC-5564 stealth EOAs | claimed in place | — |
-| claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | 111,440–190,792 (leanVM, rate 1/16 to 1/2; not zero knowledge) |
-| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`) |
+| claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | a 386-byte leanPCS proof frame, 29,704 gas, zero knowledge (`leanpcs/`); a leanVM proof of 111,440–190,792 bytes, not zero knowledge (`leanvm/`) |
+| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`); a leanPCS circuit, tested on the vectors (`leanpcs/`) |
 
 ## What is here
 
@@ -32,9 +32,10 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `spec/ERC-SSSS-pq-spending.md` | the ERC draft: rows for the agile-suites profile's `spend_id` table, wallet rules, migration, rotation and recovery, security |
 | `docs/why-sap.md` | why a stealth address protocol at all, and how it compares with Railgun and Privacy Pools v2 |
 | `docs/cost.md` | the same flows costed across designs, each figure sourced |
-| `docs/row-z.md` | the zero-knowledge claim: statement, proof route, what the Lean circuit and the leanVM program prove and what they do not |
+| `docs/row-z.md` | the zero-knowledge claim: statement, proof routes, what the Lean circuit, the leanVM program and the leanPCS prototype prove and what they do not |
 | `lean/` | Row Z's relation and claim circuit in Clean (Lean 4): byte-level spec, circuit, soundness and completeness proofs, vector checks |
 | `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4) |
+| `leanpcs/` | the Row Z claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, and leanPCS's PIOP contract checking it on revm, with gas |
 | `crates/spending` | the prototype: wallet roots, Row M, Row Z, frame transactions as structure, a simulated chain |
 | `crates/core`, `ec`, `kem`, `per-payment` | unchanged copies of the ERC-8441 (schemeId 3) crates, used for the end-to-end migration test |
 | `vectors/spending/vectors.json` | Row M and Row Z vectors from `tools/gen_vectors.py`, which does not use `crates/` |
@@ -76,6 +77,12 @@ cd leanvm && cargo run --release
 cd leanvm/formal && lake build
 ```
 
+The leanPCS part pulls leanPCS (Rust) at a pinned revision of its `zk-with-basic-WHIR` branch:
+
+```bash
+cd leanpcs && cargo run --release
+```
+
 `crates/spending/tests/end_to_end.rs` runs the whole flow:
 
 1. Pay an ERC-8441 stealth address and scan it, with the real ERC-8441 crate.
@@ -97,8 +104,9 @@ outsiders and to front-running.
 - **Hegota devnet → `sim::Chain`**. It enforces only the rules the rows depend on, and models
   no gas.
 - **Row Z proof → `InsecureClearProof`**. It carries the witness in the clear, for tests only.
-  `leanvm/` proves real claims, but leanVM's proofs are not zero knowledge, and the simulated
-  chain does not verify them yet.
+  `leanpcs/` proves real claims in zero knowledge and `leanvm/` proves them without it, but the
+  simulated chain verifies neither yet.
+- **`ROWZ_PIOP`**, the leanPCS PIOP contract's address in `leanpcs/`, is a placeholder too.
 
 ## Related
 
