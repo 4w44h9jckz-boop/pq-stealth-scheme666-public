@@ -5,7 +5,7 @@
 > Code, spec and vectors land on feature branches off `main`; this branch tracks
 > what we intend and what we have decided, and is updated as answers come in.
 
-Status: **DRAFT v1 — first round of answers recorded in §7; second-round questions in §6.**
+Status: **DRAFT v2 — rounds 1 and 2 recorded in §7; remaining questions in §6 have defaults.**
 Nothing below is decided unless it says *decided*.
 
 ---
@@ -113,27 +113,11 @@ recipient (spend)               auth_sk   = Authoriser.derive_sk(master, spend_s
 Q-A. **First PQ authoriser** — deferred by D1 until the account exists (phase 5). Candidates:
      Spirit (key-homomorphic ML-DSA, reference code exists), ZK-proof spending, other.
 
-Q-B. **Where the spending meta-key is registered and signalled.** Viewing-agnostic means the
-     spending key can't ride inside one viewing scheme's meta-address. Options: (i) its own
-     ERC-6538 entry under a new `schemeId` (like scheme5's options entry); (ii) a new
-     `schemeId` per (viewing × spending) pair; (iii) a separate registry contract.
-     How does a sender know a recipient wants PQ spending (vs an EOA stealth address)?
+Q-B…Q-E answered in round 2 — see §7 D5–D8.
 
-Q-C. **What the announcement carries.** For key-homomorphic authorisers the sender's derived
-     public key must reach the recipient (Spirit: `t1_ot`, 1 280–2 560 B) unless the
-     recipient recomputes it from `ss` — Spirit's `Track` can, so it need not be on the wire
-     at all; only `stealthAddress` changes. Accept "spending layer adds **zero** bytes to the
-     announcement" as a design goal?
-
-Q-D. **Kohaku alignment.** Reuse Kohaku `pq-account`'s ERC-4337 `BaseAccount` + `setKey`/
-     `verify` verifier interface and the deployed ZKNOX verifiers, or a fresh minimal account?
-
-Q-E. **Account standard.** ERC-4337 only, or also make the account usable without a bundler
-     (e.g. a relayer/`execute` path, or EIP-7701/native AA when available)? Who pays gas for
-     the first spend (paymaster vs. funds in the account)?
-
-Q-F. **`schemeId` / naming.** Is "666" just the repo name? Proposed spec file name
-     `ERC-SSSS-pq-spending.md` until a number exists.
+Q-F. **`schemeId` / naming.** Is "666" just the repo name? Default: spending meta-key entry
+     gets a placeholder `schemeId` (not 6, which the reference used for a different design);
+     spec file `ERC-SSSS-pq-spending.md` until a number exists.
 
 Q-G. **Security analysis** (ref S14 multi-target under global A; S16 one-time key
      distribution) — in scope here or stated as open? Only relevant if Q-A = Spirit.
@@ -156,3 +140,23 @@ Round 1 (2026-12-22, repo owner):
   soundness check.
 - **D4 — scope: full stack.** Spec, Rust, vectors, contracts (account, factory, verifier),
   and a gas harness that includes the spend.
+
+Round 2 (2026-12-22, repo owner):
+
+- **D5 — own ERC-6538 entry for the spending meta-key**, under its own new `schemeId`
+  (scheme5 options-entry pattern). Present → sender derives the PQ smart-account address;
+  absent → sender falls back to the viewing scheme's ordinary address.
+- **D6 — zero added announcement bytes.** The announcement is exactly what the viewing layer
+  emits; only `stealthAddress` differs. The recipient (or a delegated scanner, which needs
+  only public keys and `ss`) recomputes the authoriser public key and the account address.
+  Consequence: an authoriser MUST be able to derive its one-time public key from public
+  data + `ss` (Spirit's `OPKGen`/`Track` can; this filters candidates for Q-A), and the
+  scanner's match test becomes "recomputed CREATE2 address == announced `stealthAddress`".
+- **D7 — align with Kohaku interfaces.** Fresh PQ-only minimal account, but the verifier
+  interface matches Kohaku `pq-account`'s (`setKey`/`verify`) so ZKNOX's deployed ML-DSA /
+  Falcon verifiers can plug in. (Open sub-question for phase 3: their `setKey` stores a key
+  per account; with a global CRS the per-account state can shrink to `t1_ot`.)
+- **D8 — first spend paid from the account.** ERC-4337: the bundler is repaid from the
+  account's received funds in the same op that deploys it (`initCode` path). No paymaster
+  in the base spec (a paymaster can link the accounts it sponsors); may be added as an
+  optional path later.
