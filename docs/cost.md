@@ -42,6 +42,7 @@ the base cost, the key install, transfers and pool state.
 | Row M claim (ECDSA once + leanSPHINCS proof of possession) | 233,000–325,600 | 9,000–42,440 |
 | Row M sweep or later spend (one leanSPHINCS signature) | 230,000–320,000 | 6,000–36,840 |
 | Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 5,472,880–21,291,520 (calldata only for the STARK; its verification is 'many millions') | 36,000–100,680 |
+| Row Z claim via leanPCS (PIOP figures from other statements, old design) | — | 97,005–160,316 |
 | a pool's post-quantum proof (one STARK), proof part only | ≥ 5,242,880–20,971,520 (calldata only; verification 'many millions') | 30,000–63,840 |
 
 **Two readings of the draft.** `dependency_proof_gas` multiplies `LEANSTARK_VERIFICATION_GAS`
@@ -56,7 +57,8 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
   ~230k–320k (in the clear; the 26490 author's ~290k fits inside it) to ~6k–37k. It also falls
   under the public mempool's 100,000-gas validation budget, because nothing is verified in the
   EVM. Row M's claim and sweep become ordinary-priced transactions.
-- **Row Z becomes affordable, if leanSTARK dependencies are enabled.** In the draft they are
+- **Row Z becomes affordable, if leanSTARK dependencies are enabled** (or through leanPCS,
+  whose figures here are from other statements; see `row-z.md`). In the draft they are
   reserved: a frame that uses one is invalid. A Row Z claim moves from millions of gas
   standing alone to ~36k–101k. The claim STARK (over 128 kB by the EIP's figure; the 55.5–123.9
   KiB from GordieHowe's stand-in in `row-z.md` is a different circuit) travels only in the

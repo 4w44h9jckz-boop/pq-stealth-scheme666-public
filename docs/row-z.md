@@ -19,7 +19,7 @@ ECDSA available for never-seen keys after any cutoff. Row Z needs neither:
 ```
 public:   acct_commit, sighash, pq_pk          (or claim_digest over the three)
 private:  msk, ss
-relation: acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ SHA3-256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
+relation: acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
 ```
 
 The relation is two hash invocations over at most 86 bytes of input, which is a small
@@ -27,11 +27,39 @@ circuit. `sighash` and `pq_pk` are bound only as public inputs, so a proof made 
 cannot install another. The test `row_z_claims_resist_outsiders_and_front_running` checks this
 with the stand-in proof.
 
+## The route: leanVM under EIP-8288 (Q-X default, v7.3)
+
+The claim is proved in **leanVM**, the hash-based zkVM of the Lean Ethereum project. Its field
+is binary, GF(2^192). It uses WHIR as its polynomial commitment, proves Keccak natively, and
+claims 128-bit ROM soundness. The proof reaches the chain in one of two ways:
+
+| route | what goes on chain | cost of a claim (estimate, `cost.md`) | status |
+|---|---|---|---|
+| EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–100,680 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
+| leanPCS (draft EIP, 2026-11-01) | the PIOP checked by an EVM contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at 60,000 gas | ~97,000–160,000 with the proof of possession, from leanPCS's old figures for other statements | draft; the prototype is not zero knowledge; its README warns it is unreviewed |
+
+Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. leanVM's
+published figures are for signature aggregation (for example, 500 leanSPHINCS signatures:
+362.0 KiB, 1.238 s to prove on an M4 Max), not for a statement like this one. Phase 7 measures
+it.
+
+**Visibility.**
+- Under the leanSTARK route, the triple carries the claim circuit's `vk_hash`.
+- Under leanPCS, the triple carries the shared `PCS_VK_HASH`, but the PIOP contract it calls is
+  Row Z's own.
+
+Either way a claim is recognisable as a Row Z claim unless the circuit or contract is shared
+with other uses (PLAN D28).
+
+**A conflict to resolve:** EIP-8288 mentions KoalaBear (its trace limit of 2^24), while the
+leanVM and leanPCS repositories describe the binary field. They may be two generations of the
+design. This draft follows the repositories.
+
 ## Open (phase 7)
 
 | question | options | what decides it |
 |---|---|---|
-| hash inside the proof (Q-X) | SHA3-256 as now; Keccak; a proof-friendly hash (then `C`, `acct_commit` change) | circuit cost vs keeping the profile's SHA3-256; the Miers note avoids Poseidon |
+| hash inside the proof (Q-X) | **keccak256 (chosen in the draft)**: leanVM proves Keccak natively (a `KECCAK` operation, proved by GKR) | settled unless the proof route changes |
 | verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–101k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
 | proof system | hash-based (STARK / FRI family), so the claim is post-quantum | proof size: no figure for this statement yet. The only PQ proof figures in hand are GordieHowe's stand-in circuit (55.5–123.9 KiB, author's), so a standalone claim on L1 is likely ~2–5M gas in calldata alone at 40 gas per byte (estimate) |
 | verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations). Under EIP-8288 the claim's triple also shows the circuit's verification-key hash, so a shared circuit is needed as well |
@@ -39,7 +67,7 @@ with the stand-in proof.
 
 ## Plan for the circuit
 
-1. Write the relation in a hash-based proof system with SHA3-256 / Keccak gadgets.
+1. Write the relation as a leanVM program (two keccak256 calls), zero knowledge.
 2. Prove and verify locally. Record the proof size and the verifier time.
 3. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
    `InsecureClearProof`.

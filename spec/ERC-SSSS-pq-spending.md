@@ -85,7 +85,7 @@ interpreted as described in RFC 2119 and RFC 8174.
 | A3 | The install takes a proof of possession by the new key over the same signature hash. | 26495 canonical migration transaction |
 | A4 | **After any cutoff of ECDSA, A2 stays available to an account whose key has never been seen**: nonce 0, no code, no installed key. | **Not yet proposed.** Required for Row M after a cutoff; see Security Considerations. |
 | A5 | (Row Z) A codeless account's address is `keccak256(0x50 ‖ verifier ‖ pk)[12:]`, and its first transaction reveals `pk` and is checked by `verifier`. | 26508 |
-| A6 | (Row Z) A verifier `ZK_CLAIM_VERIFIER` checks Section 4.3's statement. | **[open]** phase 7 |
+| A6 | (Row Z) A verifier `ZK_CLAIM_VERIFIER` checks Section 4.3's statement. | **[open: Q-X]** Target: an EIP-8288 leanSTARK dependency (`LEANSTARK_SCHEME`, reserved in its draft), or a leanPCS statement (draft EIP, `LEANPCS_SCHEME`); phase 7 |
 
 A wallet MUST NOT pay or claim under a row whose assumptions the chain does not meet.
 
@@ -162,7 +162,7 @@ pay under `0xf4` on a chain without `ZK_CLAIM_VERIFIER`.
 
 ```
 msk     = HKDF(salt = "pqsap/spend/zk-msk/v1", ikm = wallet_seed, info = "", L = 32)
-C       = SHA3-256("pqsap/spend/zk-c/v1" ‖ msk)
+C       = keccak256("pqsap/spend/zk-c/v1" ‖ msk)
 ```
 
 | `spend_id` | one-time address the sender pays | key that spends | `spend_pk` |
@@ -174,7 +174,7 @@ C       = SHA3-256("pqsap/spend/zk-c/v1" ‖ msk)
 From public `C` and `ss`, by sender and scanner alike:
 
 ```
-acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)
+acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)
 address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]
 ```
 
@@ -187,13 +187,13 @@ Public inputs: `acct_commit`, the claim transaction's signature hash `sighash`, 
 `pq_pk`. Private inputs: `msk`, `ss`. Statement:
 
 ```
-acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ SHA3-256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
+acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)
 ```
 
 A proof system that takes one public input uses
 
 ```
-claim_digest = SHA3-256("pqsap/spend/zk-claim/v1" ‖ acct_commit ‖ sighash ‖ u32be(len(pq_pk)) ‖ pq_pk)
+claim_digest = keccak256("pqsap/spend/zk-claim/v1" ‖ acct_commit ‖ sighash ‖ u32be(len(pq_pk)) ‖ pq_pk)
 ```
 
 The claim transaction is:
@@ -205,8 +205,19 @@ VERIFY
 SENDER  install(LEANSPHINCS, pq_pk)
 ```
 
-`pq_pk` is derived as in Section 3.3, with the same `pq_master`. **[open: Q-X]** Is the hash
-inside the proof SHA3-256, or is `C` / `acct_commit` redefined with a proof-friendly hash?
+`pq_pk` is derived as in Section 3.3, with the same `pq_master`.
+
+**Proof route [open: Q-X].** The target is a proof in leanVM, the hash-based zkVM behind
+EIP-8288's leanSTARK route and leanPCS. Its field is binary (GF(2^192)) and it proves Keccak
+natively, so this row's hashes are keccak256. Under EIP-8288 the claim becomes a dependency
+triple `(LEANSTARK_SCHEME, pub_input_hash = claim_digest, vk_hash)` and is aggregated into the
+block's proof. Three conditions, all open:
+
+- `LEANSTARK_SCHEME` is reserved in EIP-8288's draft until `get_deps_hash` is defined for it;
+- the claim proof MUST be zero knowledge (it hides `C` and `ss`); the leanPCS prototype is
+  not yet;
+- the triple shows the claim circuit's `vk_hash`, so claims are recognisable as Row Z claims
+  unless the circuit is shared.
 
 ### 5. Wallet rules
 
@@ -274,8 +285,10 @@ claimed before a quantum computer exists. A4 does not save them.
 - **Why `pq_master` is separate.** After the claim, `stealth_pk` is public, and a quantum
   computer recovers `stealth_sk` from it. Whoever breaks the KEM, or holds the scanner keys,
   knows `ss`. A key derived from either would be theirs.
-- **Why HKDF-SHA-256 and SHA3-256.** HKDF follows ERC-8441's wallet seed KDF. SHA3-256
-  follows the agile-suites profile. Whether Row Z's hashes change for the proof system is open.
+- **Why HKDF-SHA-256, and keccak256 for Row Z.** HKDF follows ERC-8441's wallet seed KDF.
+  Row Z's hashes run inside the claim proof. keccak256 is the hash leanVM proves natively and
+  the one the EVM computes, so a sender, a scanner and the proof all use one function. The
+  agile-suites profile's own values (`ss`, the tweak) stay SHA3-256.
 - **Why Spirit (lattice key-homomorphic one-time keys) is not a row.** It needs ML-DSA as a
   protocol verifier. Under a hash-based protocol it has only a contract verifier, which costs
   millions of gas, exceeds the public mempool's validation budget, and is unique to stealth

@@ -39,6 +39,14 @@ STARK_EXEC = 30_000
 DEP_INTRINSIC = (3_000, 30_000)  # per-scheme reading, literal reading
 ECDSA_PROOF = (3_000, 3_000 + 65 * FLOOR)  # ecrecover-equivalent; + 65 B signature at most
 
+# leanPCS (draft EIP, created 2026-11-01): PCS_STATEMENT_GAS = 60,000 per statement,
+# aggregated under EIP-8288; the PIOP runs in an EVM contract. Its only PIOP figures are for
+# other statements (Keccak Merkle membership; 128 leanXMSS signatures) under an earlier
+# design, "to be measured again": PIOP gas 20,085 and 40,396, calldata 273 and 577 bytes.
+PCS_STATEMENT = 60_000
+PIOP_GAS = (20_085, 40_396)
+PIOP_BYTES = (273, 577)
+
 SIG_BYTES = (2_000, 3_000)      # EIP-8288 Motivation, hash-based signature
 SIG_VERIFY = (150_000, 200_000)  # same
 STARK_BYTES = (128 * 1024, 512 * 1024)
@@ -79,6 +87,9 @@ def rows():
         ("Row Z claim (claim STARK + leanSPHINCS proof of possession)",
          f"≥ {fmt(add(stark_clear_calldata(), clear))} (calldata only for the STARK; its verification is 'many millions')",
          fmt(add(sdep, dep))),
+        ("Row Z claim via leanPCS (PIOP figures from other statements, old design)",
+         "—",
+         fmt(add((PCS_STATEMENT, PCS_STATEMENT), PIOP_GAS, (PIOP_BYTES[0] * FLOOR, PIOP_BYTES[1] * FLOOR), dep))),
         ("a pool's post-quantum proof (one STARK), proof part only",
          f"≥ {fmt(stark_clear_calldata())} (calldata only; verification 'many millions')",
          fmt(sdep)),

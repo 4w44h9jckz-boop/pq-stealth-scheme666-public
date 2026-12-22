@@ -1,10 +1,40 @@
 # Why a stealth address protocol, and how it compares
 
-**Draft.** Taken from `PLAN.md` v7 §3–§4 (branch `PLAN`). Phase 1 of the plan reviews it:
+**Draft.** §0 records the repo owner's position (PLAN D29). §1–§2 are taken from `PLAN.md` §3–§4 (branch `PLAN`).
+Phase 1 of the plan reviews them:
 it refreshes the census on L2s, measures the pool flows, and asks wallet teams whether they
 withdraw to stealth addresses. Until then, treat the conclusions as provisional. Every figure
 names its source. "Measured" means measured by the named repository. "Author's" means quoted
 from a post.
+
+## 0. The case, in short
+
+**SAP is worth keeping as an Ethereum public good that is straightforward to use** (repo
+owner, PLAN D29). That is the reason to build it. It does not rest on gas or on today's
+usage numbers.
+
+- **A public good.** It is a pair of ERCs and two singleton contracts (the announcer and the
+  registry). There is no operator, token, fee, admin role, trusted setup or pool. Any wallet
+  can implement it from the text, and no one can turn it off or gate who uses it.
+- **Straightforward to use.**
+  - The receiver registers once and gets one name that anyone can pay.
+  - The payer sends to an ordinary address.
+  - The funds land in an ordinary account that holds any asset and talks to any contract.
+  - Scanning and recovery come from the wallet seed.
+- **It composes with pools.** It is the endpoint where a pool's withdrawal to a fresh address
+  lands, and it can sweep into a pool when the receiver wants more privacy.
+
+What "straightforward" does not cover, stated so the claim stays honest:
+
+- the sender's wallet must implement SAP (registry lookup, KEM, announcement);
+- under the post-quantum spending rows, the receiver sends one claim transaction per account
+  before spending;
+- the balance and later spends of a stealth account are public.
+
+**Gas is not part of the case.** Under EIP-8288, post-quantum signatures and STARKs both cost
+tens of thousands of gas, so a post-quantum pool's proof is no longer the expensive part
+(`cost.md`). Sections 1 and 2 below give the detailed comparison and the usage census. They
+inform the design. They are not the reason to do it.
 
 ## 1. Why SAP at all
 
@@ -37,7 +67,7 @@ funds then depend on, and what they cost (§2).
 Stealth-address products that notify through their own servers instead of the announcer are
 not in these counts. **Reading:** on-chain SAP usage is small and has fallen since 2023;
 Railgun's mainnet note count alone is ~12× all mainnet SAP announcements. The case for SAP
-cannot rest on traction. Phase 1 refreshes this census on L2s and asks wallet teams (Kohaku,
+cannot rest on traction, and per §0 it does not. Phase 1 refreshes this census on L2s and asks wallet teams (Kohaku,
 SAP wallets) for demand before any spec text.
 
 ### 1.3 What only SAP gives

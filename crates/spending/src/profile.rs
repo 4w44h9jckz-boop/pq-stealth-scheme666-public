@@ -66,11 +66,3 @@ pub(crate) fn keccak(parts: &[&[u8]]) -> Bytes32 {
     h.finalize().into()
 }
 
-/// `SHA3-256(parts…)`.
-pub(crate) fn sha3(parts: &[&[u8]]) -> Bytes32 {
-    let mut h = Sha3_256::new();
-    for p in parts {
-        h.update(p);
-    }
-    h.finalize().into()
-}

@@ -111,12 +111,12 @@ def row_z_case(name: str) -> dict:
     wallet_seed = label_bytes(f"{name}/wallet", 64)
     ss = label_bytes(f"{name}/ss")
     msk = hkdf(DS_ZK_MSK, wallet_seed, b"", 32)
-    c = sha3(DS_ZK_C, msk)
-    commit = sha3(DS_ZK_ACCT, c, ss)
+    c = vp.keccak256(DS_ZK_C + msk)
+    commit = vp.keccak256(DS_ZK_ACCT + c + ss)
     address = vp.keccak256(b"\x50" + ZK_CLAIM_VERIFIER + commit)[12:]
     sighash = label_bytes(f"{name}/sighash")
     new_pk = label_bytes(f"{name}/new_pk")
-    digest = sha3(DS_ZK_CLAIM, commit, sighash, len(new_pk).to_bytes(4, "big"), new_pk)
+    digest = vp.keccak256(DS_ZK_CLAIM + commit + sighash + len(new_pk).to_bytes(4, "big") + new_pk)
     return {
         "name": name,
         "wallet_seed": wallet_seed.hex(),

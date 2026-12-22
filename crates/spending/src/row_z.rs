@@ -1,19 +1,18 @@
 //! Row Z (`spend_id 0xf4`, experimental): zero-knowledge claim.
 //!
 //! **Experimental.** The address form and the statement are specified; the proof system, the
-//! claim verifier and the hash inside the proof are open (phase 7). SHA3-256 is used outside
-//! the proof to match the agile-suites profile; whether the proof uses the same hash is
-//! open question Q-X.
+//! claim verifier are open (phase 7). The hash is keccak256, which leanVM / leanPCS (the
+//! EIP-8288 route, Q-X) prove natively and the EVM computes natively.
 //!
 //! ```text
-//! spend_pk    = C = SHA3-256("pqsap/spend/zk-c/v1" ‖ msk)                       32 B
-//! acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)
+//! spend_pk    = C = keccak256("pqsap/spend/zk-c/v1" ‖ msk)                       32 B
+//! acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)
 //! address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]          (26508 form)
 //! ```
 //!
 //! **Claim statement.** Public: `acct_commit`, the claim's sighash, the new key `pq_pk`.
 //! Private: `msk`, `ss`. Relation:
-//! `acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ SHA3-256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)`.
+//! `acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ keccak256("pqsap/spend/zk-c/v1" ‖ msk) ‖ ss)`.
 //! Sighash and `pq_pk` enter as public inputs only, so a proof for one key cannot install
 //! another. The sender and a delegated scanner know `C` and `ss` but not `msk`, so they cannot
 //! claim; the proof reveals neither `C` nor `ss`, so claims do not link.
@@ -22,7 +21,7 @@
 //! simulated chain can check the relation; it reveals `msk` and must never leave a test.
 
 use crate::native::{Call, Installer, KeyInstall, Proof, Tx, TxBody, VerifierId, codeless_address};
-use crate::profile::sha3;
+use crate::profile::keccak;
 use crate::wallet::ZkMaster;
 use crate::{Address, Bytes32};
 
@@ -30,16 +29,16 @@ const DS_C: &[u8] = b"pqsap/spend/zk-c/v1";
 const DS_ACCT: &[u8] = b"pqsap/spend/zk-acct/v1";
 const DS_CLAIM: &[u8] = b"pqsap/spend/zk-claim/v1";
 
-/// `C = SHA3-256("pqsap/spend/zk-c/v1" ‖ msk)`, the receiver's `spend_pk` for this row.
+/// `C = keccak256("pqsap/spend/zk-c/v1" ‖ msk)`, the receiver's `spend_pk` for this row.
 #[must_use]
 pub fn commitment(msk: &ZkMaster) -> Bytes32 {
-    sha3(&[DS_C, &msk.0])
+    keccak(&[DS_C, &msk.0])
 }
 
-/// `acct_commit = SHA3-256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)`.
+/// `acct_commit = keccak256("pqsap/spend/zk-acct/v1" ‖ C ‖ ss)`.
 #[must_use]
 pub fn acct_commit(c: &Bytes32, ss: &Bytes32) -> Bytes32 {
-    sha3(&[DS_ACCT, c, ss])
+    keccak(&[DS_ACCT, c, ss])
 }
 
 /// The one-time address a sender pays: from public `C` and `ss`, nothing else.
@@ -62,17 +61,17 @@ pub struct ClaimPublic {
 
 impl ClaimPublic {
     /// One 32-byte digest of the public inputs, for a proof system that takes a single public
-    /// input: `SHA3-256("pqsap/spend/zk-claim/v1" ‖ acct_commit ‖ sighash ‖ u32be(len) ‖ new_pk)`.
+    /// input: `keccak256("pqsap/spend/zk-claim/v1" ‖ acct_commit ‖ sighash ‖ u32be(len) ‖ new_pk)`.
     #[must_use]
     pub fn digest(&self) -> Bytes32 {
-        sha3(&[DS_CLAIM, &self.acct_commit, &self.sighash, &(self.new_pk.len() as u32).to_be_bytes(), &self.new_pk])
+        keccak(&[DS_CLAIM, &self.acct_commit, &self.sighash, &(self.new_pk.len() as u32).to_be_bytes(), &self.new_pk])
     }
 }
 
 /// The relation, checked in the clear: what the circuit will prove.
 #[must_use]
 pub fn relation_holds(public: &ClaimPublic, msk: &Bytes32, ss: &Bytes32) -> bool {
-    let c = sha3(&[DS_C, msk]);
+    let c = keccak(&[DS_C, msk]);
     acct_commit(&c, ss) == public.acct_commit
 }
 
