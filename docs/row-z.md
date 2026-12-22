@@ -55,6 +55,33 @@ with other uses (PLAN D28).
 leanVM and leanPCS repositories describe the binary field. They may be two generations of the
 design. This draft follows the repositories.
 
+## Writing the circuit: Clean (candidate, PLAN Q-C)
+
+[Clean](https://github.com/Verified-zkEVM/clean) is zkSecurity's Lean 4 DSL for zk circuits.
+Every gadget in it carries machine-checked soundness and completeness proofs against a Lean
+spec. It is MIT-licensed and funded by the Verified-zkEVM grant. For a statement of two hash
+calls, a proof that the circuit is neither under- nor over-constrained is worth having in the
+ERC.
+
+**It cannot produce a leanVM claim today** (README and zkSecurity blog, read 2026-12-22):
+
+- it has no Keccak, SHA-256 or SHA3 gadget; its verified gadgets include Poseidon (arity 1,
+  BN254) and 8-bit addition;
+- it targets prime-field AIR, with Plonky3 code generation in progress and R1CS / stwo on the
+  roadmap;
+- binary fields are a roadmap item only ("Support Binius"), and nothing links it to leanVM.
+
+The usable paths:
+
+| path | what it gives | cost |
+|---|---|---|
+| 1. Clean as the verification layer | the relation and the circuit's design specified and proved sound in Lean; the leanVM program written against that spec | no end-to-end guarantee that the leanVM program matches the Lean circuit |
+| 2. Clean → Plonky3, wrapped in a STARK for the leanSTARK route | a fully verified circuit, on chain via EIP-8288 (its Rationale allows client-side wrapping) | a Keccak gadget to write and verify; a recursion layer; larger prover cost |
+| 3. contribute to Clean | a verified Keccak gadget and a binary-field / leanVM backend | the most work, shared with every Keccak user |
+
+Default: path 1 now; path 3 if the Clean maintainers are interested; choose between a native
+leanVM program and path 2 in phase 7.
+
 ## Open (phase 7)
 
 | question | options | what decides it |
