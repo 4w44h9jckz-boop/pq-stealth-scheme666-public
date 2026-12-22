@@ -188,3 +188,19 @@ fn row_m_address_is_spend_id_0x01s() {
     assert_eq!(b.address(), profile::eoa_address(&spending_pk, &ss).unwrap());
     assert!(matches!(Bootstrap::new([0; 20], Zeroizing::new([0x31; 32])), Err(Error::KeyMismatch)));
 }
+
+/// Proof bytes of a claim and a sweep **under the SLH-DSA-SHA2-128s stand-in**: ECDSA 65 B,
+/// stand-in public key 32 B, stand-in signature 7,856 B. `docs/cost.md` quotes these;
+/// leanSPHINCS's own sizes replace them when it exists.
+#[test]
+fn stand_in_proof_sizes() {
+    let (addr, ss, sk) = erc8441_payment(5);
+    let key = AccountKey::<P>::derive(&PqMaster::from_wallet_seed(b"w"), addr, &ss);
+    let claim = row_m::claim(&Bootstrap::new(addr, sk).unwrap(), &key, CHAIN, Installer::SetKey, FEE).unwrap();
+    assert_eq!(claim.proofs[0].data.len(), 65);
+    assert_eq!(key.pk.len(), 32);
+    assert_eq!(claim.proofs[1].data.len(), 7_856);
+    assert_eq!(claim.proof_bytes(), 65 + 32 + 7_856);
+    let sweep = row_m::spend(&key, CHAIN, 1, FEE, [0; 20], 1, vec![]);
+    assert_eq!(sweep.proof_bytes(), 32 + 7_856);
+}

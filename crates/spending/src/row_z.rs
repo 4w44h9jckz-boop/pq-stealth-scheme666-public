@@ -3,7 +3,7 @@
 //! **Experimental.** The address form and the statement are specified; the proof system, the
 //! claim verifier and the hash inside the proof are open (phase 7). SHA3-256 is used outside
 //! the proof to match the agile-suites profile; whether the proof uses the same hash is
-//! open question Q-H.
+//! open question Q-X.
 //!
 //! ```text
 //! spend_pk    = C = SHA3-256("pqsap/spend/zk-c/v1" ‖ msk)                       32 B
