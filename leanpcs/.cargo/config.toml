@@ -1,0 +1,3 @@
+# leanPCS's kernels select their SIMD paths at compile time; its bench.sh builds the same way.
+[build]
+rustflags = ["-C", "target-cpu=native"]

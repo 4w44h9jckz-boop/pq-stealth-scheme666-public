@@ -88,3 +88,18 @@ jobs:
           printf 'import RowZVm\n#print axioms RowZVm.sound\n#print axioms RowZVm.knowledgeSound\n' > "$RUNNER_TEMP/axioms.lean"
           lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
           test "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$RUNNER_TEMP/axioms.txt")" = 2
+
+  leanpcs:
+    runs-on: ubuntu-latest
+    steps:
+      # The repository uses SHA-256 object ids, which actions/checkout@v4 cannot fetch.
+      - name: Check out (SHA-256 repository)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prove the claim with leanPCS's zero-knowledge prover and check it with its PIOP contract
+        working-directory: leanpcs
+        run: cargo run --release --locked

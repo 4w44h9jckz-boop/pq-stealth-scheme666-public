@@ -1,0 +1,31 @@
+# The Row Z claim as a leanPCS proof frame: a two-hash circuit built with leanPCS's own circuit
+# builder, proved with its zero-knowledge membership prover (v5d), and checked by its PIOP
+# contract on revm.
+#
+# A workspace of its own: it pulls leanPCS from git, which the root workspace's `cargo test`
+# should not build. leanPCS is pinned at the head of its `zk-with-basic-WHIR` branch on
+# 2026-12-22; its README warns that it is unreviewed.
+
+[workspace]
+
+[package]
+name = "rowz-leanpcs"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+quotient = { git = "https://github.com/leanEthereum/leanPCS", rev = "f1c94d54f19892d6104e1f7f48e5723d6e5d1af2" }
+evm = { git = "https://github.com/leanEthereum/leanPCS", rev = "f1c94d54f19892d6104e1f7f48e5723d6e5d1af2" }
+evm_link = { git = "https://github.com/leanEthereum/leanPCS", rev = "f1c94d54f19892d6104e1f7f48e5723d6e5d1af2", features = ["machine"] }
+pcs_claim = { git = "https://github.com/leanEthereum/leanPCS", rev = "f1c94d54f19892d6104e1f7f48e5723d6e5d1af2" }
+prover_alloc = { git = "https://github.com/leanEthereum/leanPCS", rev = "f1c94d54f19892d6104e1f7f48e5723d6e5d1af2" }
+# leanPCS's EVM machine is revm's; the same version, for its `Address`.
+revm = { version = "27.1.0", default-features = false, features = ["std"] }
+serde_json = "1"
+hex = "0.4"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
