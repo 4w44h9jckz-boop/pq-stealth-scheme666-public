@@ -15,3 +15,30 @@ jobs:
       - run: python3 tools/gen_vectors.py --check
       - run: python3 tools/cost_estimates.py --check
       - run: cargo test --workspace --locked
+  lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python3 tools/gen_lean_vectors.py --check
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch prebuilt Mathlib
+        working-directory: lean
+        run: lake exe cache get
+      - name: Build and check the proofs
+        working-directory: lean
+        run: lake build
+      - name: No sorry
+        run: "! grep -rn --include='*.lean' -E '\\bsorry\\b|\\badmit\\b' lean/RowZ lean/RowZ.lean"
+      - name: The circuit's proofs rest on no sorry
+        working-directory: lean
+        run: |
+          printf 'import RowZ\n#print axioms RowZ.Circuit.circuit\n' > "$RUNNER_TEMP/axioms.lean"
+          lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
+          ! grep -q sorryAx "$RUNNER_TEMP/axioms.txt"

@@ -332,6 +332,7 @@ frame signature hash, and the verifier ids (both placeholders).
 | A4 exemption scope | `the_exemption_covers_only_a_never_seen_key_installing`, `strict_cutoff_stops_row_m_but_not_row_z` |
 | 4.2 Row Z address | vectors (`address`) |
 | 4.3 statement and binding | vectors (`claim_public_digest`); `row_z_claims_resist_outsiders_and_front_running` |
+| 4.3 statement as a circuit | `lean/RowZ/Circuit.lean`: a Clean circuit with soundness and completeness proved in Lean; `lean/RowZ/Vectors.lean` and `Bridge.lean` check it against the vectors |
 | 5, 6, 7 | wallet guidance; no test yet |
 
 ## Reference Implementation
@@ -399,8 +400,9 @@ stays private. It is a spending secret and gets the same care as `spending_sk`.
 
 Row Z's security rests on the proof system's soundness and zero knowledge, and on the binding
 of `sighash` and `pq_pk` as public inputs. Without the binding, a front-runner could replay a
-proof to install its own key. Until a circuit, a verifier and a review exist, Row Z is a
-design, not a scheme.
+proof to install its own key. A circuit for the statement exists in Clean, proved sound and
+complete against Clean's Keccak-f spec (`docs/row-z.md` lists what that proof does not cover).
+Until a prover, a verifier and a review exist, Row Z is a design, not a scheme.
 
 ### Placeholders
 
