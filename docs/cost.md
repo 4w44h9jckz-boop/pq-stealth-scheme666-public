@@ -100,7 +100,7 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
 - **Row Z claims** would carry the claim circuit's verification-key hash in their triple. That
   marks them as Row Z claims unless other applications share the circuit. Under leanPCS the
   triple carries the shared `PCS_VK_HASH`, but the proof frame names Row Z's PIOP contract,
-  which marks the claim just as well. EIP-8288 does not
+  which marks the claim too. EIP-8288 does not
   make claims look like ordinary signatures; it makes them cheap. `PLAN.md` §7 / D18's hope of
   "claims hidden among aggregated proofs" needs a shared circuit as well.
 - **Private routes** (wallet rule 3): a claim sent straight to a builder skips mempool

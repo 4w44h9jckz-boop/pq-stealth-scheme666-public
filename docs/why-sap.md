@@ -1,17 +1,15 @@
 # Why a stealth address protocol, and how it compares
 
-**Draft.** §0 records the repo owner's position (PLAN D29). §1–§2 are taken from `PLAN.md` §3–§4 (branch `PLAN`).
-Phase 1 of the plan reviews them:
-it refreshes the census on L2s, measures the pool flows, and asks wallet teams whether they
-withdraw to stealth addresses. Until then, treat the conclusions as provisional. Every figure
-names its source. "Measured" means measured by the named repository. "Author's" means quoted
-from a post.
+**Draft.** §0 is the position this repository takes (PLAN D29). §1–§2 come from `PLAN.md`
+§3–§4 on the `PLAN` branch. Phase 1 of the plan reviews them: it refreshes the census on L2s,
+measures the pool flows, and asks wallet teams whether they withdraw to stealth addresses.
+Until then the conclusions are provisional. Every figure names its source: "measured" is
+measured by the named repository, "author's" is quoted from a post.
 
-## 0. The case, in short
+## 0. The case
 
-**SAP is worth keeping as an Ethereum public good that is straightforward to use** (repo
-owner, PLAN D29). That is the reason to build it. It does not rest on gas or on today's
-usage numbers.
+**SAP is worth keeping as an Ethereum public good that is straightforward to use** (PLAN
+D29). That is the reason to build it. It does not rest on gas or on today's usage numbers.
 
 - **A public good.** It is a pair of ERCs and two singleton contracts (the announcer and the
   registry). There is no operator, token, fee, admin role, trusted setup or pool. Any wallet
@@ -24,21 +22,21 @@ usage numbers.
 - **It composes with pools.** It is the endpoint where a pool's withdrawal to a fresh address
   lands, and it can sweep into a pool when the receiver wants more privacy.
 
-What "straightforward" does not cover, stated so the claim stays honest:
+What "straightforward to use" leaves out:
 
 - the sender's wallet must implement SAP (registry lookup, KEM, announcement);
 - under the post-quantum spending rows, the receiver sends one claim transaction per account
   before spending;
 - the balance and later spends of a stealth account are public.
 
-**Gas is not part of the case.** Under EIP-8288, post-quantum signatures and STARKs both cost
-tens of thousands of gas, so a post-quantum pool's proof is no longer the expensive part
-(`cost.md`). Sections 1 and 2 below give the detailed comparison and the usage census. They
-inform the design. They are not the reason to do it.
+**Gas is not part of the case.** Under EIP-8288 and leanPCS, post-quantum signatures and
+zero-knowledge proofs both cost tens of thousands of gas (`cost.md`). A Row Z claim and a
+pool's Merkle-membership proof cost the same on leanPCS: 29,704 gas each. Sections 1 and 2
+compare SAP with pools and count its usage, to inform the design.
 
 ## 1. Why SAP at all
 
-### 1.1 What problem SAP solves, precisely
+### 1.1 The problem SAP solves
 
 `kem-agi-4-privacy/POST.md` shows that a **one-pass anonymous payment to someone the payer has
 never talked to needs a ciphertext** under the receiver's key, on chain or delivered some
@@ -65,10 +63,10 @@ funds then depend on, and what they cost (§2).
 | Privacy Pools v2 | live on mainnet since 2026-09-01 (docs); **no usage figures found** | docs.privacypools.com |
 
 Stealth-address products that notify through their own servers instead of the announcer are
-not in these counts. **Reading:** on-chain SAP usage is small and has fallen since 2023;
-Railgun's mainnet note count alone is ~12× all mainnet SAP announcements. The case for SAP
-cannot rest on traction, and per §0 it does not. Phase 1 refreshes this census on L2s and asks wallet teams (Kohaku,
-SAP wallets) for demand before any spec text.
+not in these counts. On-chain SAP usage is small and has fallen since 2023: Railgun's
+mainnet note count alone is ~12× all mainnet SAP announcements. The case for SAP cannot rest
+on traction, and per §0 it does not. Phase 1 refreshes this census on L2s and asks wallet
+teams (Kohaku, SAP wallets) for demand before any spec text.
 
 ### 1.3 What only SAP gives
 
@@ -94,8 +92,9 @@ review or be dropped.
 6. **The fewest post-quantum dependencies of any option that pays strangers:** a KEM
    (ERC-8441) and a PQ account (Hegota). No post-quantum proof system. Tornado-style pools need
    no KEM, but they cannot pay a stranger. **Under EIP-8288 this stops being a gas advantage:**
-   a pool's STARK would cost ~30k–66k gas, like a few signatures (`cost.md`). It remains an
-   advantage in what must be built, deployed and trusted.
+   a pool's STARK would cost ~30k–66k gas, and leanPCS measures its zero-knowledge Merkle
+   membership at 29,704 (`cost.md`). The advantage left is in what must be built, deployed
+   and trusted.
 
 ### 1.4 What SAP does not give, or does worse
 
@@ -108,9 +107,10 @@ review or be dropped.
 - **The sender's wallet must implement SAP**: registry lookup, KEM encapsulation, the
   announcement. Only the funding step is an ordinary transfer. A pool payment equally needs
   a pool-aware wallet, so this is a tie, but "any wallet can pay" is false.
-- **Token-only accounts need gas from somewhere** (the spec, Security Considerations), and whoever provides it can link them.
+- **Token-only accounts need gas from somewhere** (the spec, Security Considerations), and
+  whoever provides it can link them.
 
-### 1.5 Use cases, with the honest alternative
+### 1.5 Use cases and the best alternative
 
 | use case | SAP's advantage | best alternative and its advantage |
 |---|---|---|

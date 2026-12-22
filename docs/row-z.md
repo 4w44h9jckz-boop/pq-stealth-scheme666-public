@@ -44,16 +44,16 @@ transaction's `sighash` and the new key, so the proof binds all three, up to a k
 collision. At EIP-8141's sizes (40-byte `sighash` and `pq_pk`) that hash is 160 bytes, two
 blocks.
 
-## The route: leanVM under EIP-8288 (Q-X default, v7.3)
+## The routes: leanPCS or an EIP-8288 leanSTARK (Q-X, D38)
 
-The claim is proved in **leanVM**, the hash-based zkVM of the Lean Ethereum project. Its field
-is binary, GF(2^192). It uses WHIR as its polynomial commitment, proves Keccak natively, and
-claims 128-bit ROM soundness. The proof reaches the chain in one of two ways:
+Both routes come from the Lean Ethereum project and share leanVM's binary field, GF(2^192),
+WHIR as the polynomial commitment, and native Keccak. leanVM claims 128-bit ROM soundness.
+The claim reaches the chain in one of two ways, leanPCS first since PLAN v7.6:
 
-| route | what goes on chain | cost of a claim (estimate, `cost.md`) | status |
+| route | what goes on chain | cost of a claim (`cost.md`) | status |
 |---|---|---|---|
-| EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–105,288 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
 | leanPCS (draft EIP; branch `zk-with-basic-WHIR`, 2026-12-21) | one proof frame, its PIOP checked by Row Z's contract; the PCS openings as an EIP-8288 dependency `(LEANPCS_SCHEME, statement, PCS_VK_HASH)` at `PCS_GAS` = 5,000 | 35,704–68,848 with the proof of possession, **measured** (`leanpcs/`, path 5) | draft; zero knowledge for this circuit (path 5); its README warns it is unreviewed |
+| EIP-8288 leanSTARK dependency | triple `(LEANSTARK_SCHEME, claim_digest, vk_hash)`; the STARK travels in the mempool and is aggregated into the block's proof | 36,000–105,288 with the proof of possession | `LEANSTARK_SCHEME` reserved in EIP-8288's draft |
 
 Both need the claim proof to be **zero knowledge**, since it hides `C` and `ss`. leanVM's
 proofs are not: neither its README nor its Lean formalization claims it (read 2026-12-22).
@@ -161,8 +161,8 @@ belongs at index `5 * (k % 5) + k / 5`. Indices 0–16 are not the rate lanes: i
 `(0, 4)`, a capacity lane. No ordering of the block fixes that, so `absorbBlocks` is a sponge,
 but not Keccak-256's. Clean's own `keccak256Bytes` maps the lanes correctly. `RowZ/Bridge.lean`
 proves that on `row-z-0` the two give different digests (`absorbBlock_is_not_keccak256`). The
-Row Z circuit places the lanes itself and calls `Permutation` directly. This is worth reporting
-to Clean's maintainers.
+Row Z circuit places the lanes itself and calls `Permutation` directly. Clean's maintainers
+should hear about it.
 
 ## The claim program in leanVM (path 4)
 
