@@ -34,6 +34,7 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `crates/core`, `ec`, `kem`, `per-payment` | unchanged copies of the ERC-8441 (schemeId 3) crates, used for the end-to-end migration test |
 | `vectors/spending/vectors.json` | Row M and Row Z vectors from `tools/gen_vectors.py`, which does not use `crates/` |
 | `vectors/section-*.json` | ERC-8441's vectors, shared unchanged |
+| `tools/cost_estimates.py` | authorisation-cost estimates with and without EIP-8288 aggregation; `--check` holds `docs/cost.md` to them |
 | `tools/check_shared.py` | checks the shared files against `tools/shared_with_scheme3.json` |
 
 ## Run it

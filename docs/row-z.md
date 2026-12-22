@@ -32,9 +32,9 @@ with the stand-in proof.
 | question | options | what decides it |
 |---|---|---|
 | hash inside the proof (Q-X) | SHA3-256 as now; Keccak; a proof-friendly hash (then `C`, `acct_commit` change) | circuit cost vs keeping the profile's SHA3-256; the Miers note avoids Poseidon |
-| verifier (Q-X) | a protocol-level statement in EIP-8288's block STARK; a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
+| verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–101k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
 | proof system | hash-based (STARK / FRI family), so the claim is post-quantum | proof size: no figure for this statement yet. The only PQ proof figures in hand are GordieHowe's stand-in circuit (55.5–123.9 KiB, author's), so a standalone claim on L1 is likely ~2–5M gas in calldata alone at 40 gas per byte (estimate) |
-| verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations) |
+| verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations). Under EIP-8288 the claim's triple also shows the circuit's verification-key hash, so a shared circuit is needed as well |
 | does Row M remain (Q-Y) | yes, for existing stealth EOAs and while the exemption holds | — |
 
 ## Plan for the circuit

@@ -19,6 +19,79 @@ standing in for leanSPHINCS:
 leanSPHINCS is quoted at about 6.7 kB per signature (26490, author's). Replace these rows when
 an implementation exists. Gas is not modelled by the simulated chain.
 
+## With EIP-8288 (aggregation)
+
+EIP-8288 ("In-mempool signature and proof aggregation", Draft, created 2026-06-03, no fork
+named; read 2026-12-22) changes the post-quantum part of every row below. A transaction no
+longer carries its leanSPHINCS signature on chain. It carries a 96-byte dependency triple
+`(scheme, data_hash, verification_key_hash)` in a new frame mode, `DEP_VERIFY` (5). Mempool
+nodes and the builder aggregate the signatures, and one recursive STARK per block proves all
+of them. The transaction pays fixed charges in place of verification and signature bytes:
+
+- 3,000 gas per leanSPHINCS dependency, or 30,000 per leanSTARK dependency, as frame
+  execution;
+- 30,000 per dependency as intrinsic gas (`dependency_proof_gas`).
+
+The table comes from `tools/cost_estimates.py`, which states every input. `--check` holds this
+file to it. Every cell is an *estimate* of the authorisation component only. It leaves out
+the base cost, the key install, transfers and pool state.
+
+| authorisation component | in the clear today (estimate) | under EIP-8288 (estimate) |
+|---|---|---|
+| one leanSPHINCS signature | 230,000–320,000 | 6,000–36,840 |
+| Row M claim (ECDSA once + leanSPHINCS proof of possession) | 233,000–325,600 | 9,000–42,440 |
+| Row M sweep or later spend (one leanSPHINCS signature) | 230,000–320,000 | 6,000–36,840 |
+| Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 5,472,880–21,291,520 (calldata only for the STARK; its verification is 'many millions') | 36,000–100,680 |
+| a pool's post-quantum proof (one STARK), proof part only | ≥ 5,242,880–20,971,520 (calldata only; verification 'many millions') | 30,000–63,840 |
+
+**Two readings of the draft.** `dependency_proof_gas` multiplies `LEANSTARK_VERIFICATION_GAS`
+(30,000) by the number of triples, whatever their scheme. Read literally, a leanSPHINCS
+signature costs 3,000 + 30,000 plus calldata. Read as a per-scheme charge, it costs
+3,000 + 3,000. The ranges span both readings. For a leanSTARK dependency, the literal text may
+charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the authors.
+
+**What changes**
+
+- **The post-quantum spend stops being expensive.** One leanSPHINCS signature drops from
+  ~230k–320k (in the clear; the 26490 author's ~290k fits inside it) to ~6k–37k. It also falls
+  under the public mempool's 100,000-gas validation budget, because nothing is verified in the
+  EVM. Row M's claim and sweep become ordinary-priced transactions.
+- **Row Z becomes affordable, if leanSTARK dependencies are enabled.** In the draft they are
+  reserved: a frame that uses one is invalid. A Row Z claim moves from millions of gas
+  standing alone to ~36k–101k. The claim STARK (over 128 kB by the EIP's figure; the 55.5–123.9
+  KiB from GordieHowe's stand-in in `row-z.md` is a different circuit) travels only in the
+  mempool. `MAX_STARKS_PER_TX = 1` admits one claim per transaction, which wallet rule 5 asks
+  for anyway.
+- **The pools' unknown post-quantum proof cost gets a number too.** Under the same reading, a
+  pool's STARK costs ~30k–64k for the proof part, and its state updates are unchanged.
+  **That removes most of SAP's gas advantage over post-quantum pools** (`why-sap.md` §1.3, item
+  6). What is left of SAP's case is what is not gas: no shared pool, operator, setup, fee or
+  admin role, and per-account risk. SAP still needs fewer post-quantum pieces, but under
+  EIP-8288 the extra piece is cheap.
+- **The cost moves off the transaction.** Signatures and STARKs still cross the mempool in
+  aggregation wrappers. The builder carries a fixed ~256 kB per 1-second aggregation interval,
+  and the block carries one aggregate proof of up to 1 MiB. These costs are borne by the
+  network, not by the sender.
+
+**What it means for privacy**
+
+- **Row M sweeps and later spends** carry `verification_key_hash = pq_pk`, as any leanSPHINCS
+  account does. They blend in.
+- **Row Z claims** would carry the claim circuit's verification-key hash in their triple. That
+  marks them as Row Z claims unless other applications share the circuit. EIP-8288 does not
+  make claims look like ordinary signatures; it makes them cheap. `PLAN.md` §7 / D18's hope of
+  "claims hidden among aggregated proofs" needs a shared circuit as well.
+- **Private routes** (wallet rule 3): a claim sent straight to a builder skips mempool
+  aggregation, so the builder must aggregate it itself. The EIP says builders do exactly the
+  same task as mempool nodes. Whether builders accept private transactions that carry
+  dependencies is not covered.
+
+**What it does not change:** the claim is still one transaction per account, Row M still
+depends on the KEM until the claim, and none of this exists before EIP-8288 ships (after
+Hegota, per the plan's sources). Until then the in-the-clear column applies.
+
+## Same flow across designs (without EIP-8288)
+
 Compare the **same flow** across designs. Every cell says *measured*, *author's*, *estimate*
 or *unmeasured*, and forks differ between sources, so columns are not directly comparable.
 

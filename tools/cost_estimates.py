@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Authorisation-cost estimates with and without EIP-8288, from stated inputs only.
+
+    cost_estimates.py            print the table that docs/cost.md embeds
+    cost_estimates.py --check    exit 1 unless docs/cost.md contains exactly that table
+
+Every output is an *estimate*: arithmetic on figures quoted from EIP-8288 (Draft, created
+2026-06-03, read 2026-12-22), EIP-7623 and this repository's prototype. Gas outside
+authorisation (base cost, the key install, transfers, pool state) is not included. Ranges
+are [low, high].
+
+EIP-8288 inputs (quoted from the EIP):
+- LEANSPHINCS_VERIFICATION_GAS = 3,000: frame execution charge per leanSPHINCS dependency.
+- LEANSTARK_VERIFICATION_GAS = 30,000: frame execution charge per leanSTARK dependency.
+- dependency_proof_gas = 30,000 per dependency triple, added to intrinsic gas. The formula
+  uses LEANSTARK_VERIFICATION_GAS whatever the scheme. Read literally, a leanSPHINCS
+  dependency pays 3,000 + 30,000. Read as a per-scheme charge, it pays 3,000 + 3,000. Both
+  readings are carried as the range's ends.
+- One dependency triple = 96 bytes in the transaction. Calldata at most 96 bytes at the
+  EIP-7623 floor of 40 gas per non-zero byte (an upper bound: part of the triple is zeros).
+- leanSTARK dependencies are reserved (invalid) in the draft. Row Z and the pools' rows
+  assume they are enabled.
+- Status quo, from EIP-8288's Motivation: a hash-based signature is ~2-3 kB and costs
+  ~150,000-200,000 gas to verify in the EVM. A STARK is over 128 kB, up to 512 kB.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "cost.md"
+
+FLOOR = 40                      # EIP-7623 floor, gas per non-zero calldata byte
+TRIPLE = 96                     # bytes per dependency triple
+SPHINCS_EXEC = 3_000
+STARK_EXEC = 30_000
+DEP_INTRINSIC = (3_000, 30_000)  # per-scheme reading, literal reading
+ECDSA_PROOF = (3_000, 3_000 + 65 * FLOOR)  # ecrecover-equivalent; + 65 B signature at most
+
+SIG_BYTES = (2_000, 3_000)      # EIP-8288 Motivation, hash-based signature
+SIG_VERIFY = (150_000, 200_000)  # same
+STARK_BYTES = (128 * 1024, 512 * 1024)
+
+
+def add(*rs):
+    return (sum(r[0] for r in rs), sum(r[1] for r in rs))
+
+
+def sphincs_clear():
+    return add(SIG_VERIFY, (SIG_BYTES[0] * FLOOR, SIG_BYTES[1] * FLOOR))
+
+
+def sphincs_dep():
+    return add((SPHINCS_EXEC, SPHINCS_EXEC), DEP_INTRINSIC, (0, TRIPLE * FLOOR))
+
+
+def stark_dep():
+    # Literal reading charges 30,000 execution + 30,000 intrinsic; low end assumes one charge.
+    return add((STARK_EXEC, STARK_EXEC), (0, 30_000), (0, TRIPLE * FLOOR))
+
+
+def stark_clear_calldata():
+    return (STARK_BYTES[0] * FLOOR, STARK_BYTES[1] * FLOOR)
+
+
+def fmt(r):
+    lo, hi = r
+    return f"{lo:,}" if lo == hi else f"{lo:,}–{hi:,}"
+
+
+def rows():
+    clear, dep, sdep = sphincs_clear(), sphincs_dep(), stark_dep()
+    return [
+        ("one leanSPHINCS signature", fmt(clear), fmt(dep)),
+        ("Row M claim (ECDSA once + leanSPHINCS proof of possession)", fmt(add(ECDSA_PROOF, clear)), fmt(add(ECDSA_PROOF, dep))),
+        ("Row M sweep or later spend (one leanSPHINCS signature)", fmt(clear), fmt(dep)),
+        ("Row Z claim (claim STARK + leanSPHINCS proof of possession)",
+         f"≥ {fmt(add(stark_clear_calldata(), clear))} (calldata only for the STARK; its verification is 'many millions')",
+         fmt(add(sdep, dep))),
+        ("a pool's post-quantum proof (one STARK), proof part only",
+         f"≥ {fmt(stark_clear_calldata())} (calldata only; verification 'many millions')",
+         fmt(sdep)),
+    ]
+
+
+def table() -> str:
+    out = ["| authorisation component | in the clear today (estimate) | under EIP-8288 (estimate) |",
+           "|---|---|---|"]
+    out += [f"| {a} | {b} | {c} |" for a, b, c in rows()]
+    return "\n".join(out) + "\n"
+
+
+def main(argv):
+    t = table()
+    if argv[1:] == ["--check"]:
+        if t in DOC.read_text(encoding="utf-8"):
+            print("OK: docs/cost.md carries the current EIP-8288 table")
+            return 0
+        print("FAIL: docs/cost.md's EIP-8288 table differs from cost_estimates.py")
+        return 1
+    if argv[1:]:
+        print(__doc__, file=sys.stderr)
+        return 2
+    sys.stdout.write(t)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
