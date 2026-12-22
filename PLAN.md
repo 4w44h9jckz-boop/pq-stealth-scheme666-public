@@ -5,7 +5,8 @@
 > Code, spec and vectors land on feature branches off `main`; this branch tracks
 > what we intend and what we have decided, and is updated as answers come in.
 
-Status: **DRAFT v2 — rounds 1 and 2 recorded in §7; remaining questions in §6 have defaults.**
+Status: **DRAFT v3 — rounds 1–2 recorded in §7; §8 keystore comparison and §9 rotation/recovery
+added with new questions Q-J…Q-N.**
 Nothing below is decided unless it says *decided*.
 
 ---
@@ -111,7 +112,8 @@ recipient (spend)               auth_sk   = Authoriser.derive_sk(master, spend_s
 ## 6. Open questions — round 2
 
 Q-A. **First PQ authoriser** — deferred by D1 until the account exists (phase 5). Candidates:
-     Spirit (key-homomorphic ML-DSA, reference code exists), ZK-proof spending, other.
+     Spirit (key-homomorphic ML-DSA, reference code exists), ZK-proof spending, a
+     **keystore authoriser** (§8), other. §9's rotation/recovery answer constrains this.
 
 Q-B…Q-E answered in round 2 — see §7 D5–D8.
 
@@ -160,3 +162,90 @@ Round 2 (2026-12-22, repo owner):
   account's received funds in the same op that deploys it (`initCode` path). No paymaster
   in the base spec (a paymaster can link the accounts it sponsors); may be added as an
   optional path later.
+
+## 8. Comparison: one-time keys (Spirit) vs. keystore
+
+"Keystore" = one long-term, rotatable spending key per user held in a keystore record (L1
+contract or keystore rollup); accounts on any chain validate against that record. Under D1
+this is just **another authoriser**, so the account design does not have to choose yet.
+
+| | one-time keys (Spirit) | keystore |
+|---|---|---|
+| signing key | fresh lattice key per payment, derived from master + `ss` | one long-term key in the keystore |
+| usable signature schemes | key-homomorphic only → lattice → millions of gas per verify | **any** PQ scheme, incl. hash-based (claimed ~94k–150k gas, unverified) |
+| unlinkability at spend | by construction | **lost** if accounts point at one record; restoring it needs a ZK membership proof, which MUST itself be PQ-sound (STARK-like), else a quantum forger steals |
+| rotation | **none** — key fixed in the CREATE2 address | rotate once, every account follows |
+| migration of today's ECDSA users | none | start ECDSA, rotate to PQ later, no fund movement |
+| registration | `t1 ‖ t0` ≈ 4.4 KB in ERC-6538 (~3M gas, estimate) | small pk + keystore id; keystore must exist |
+| wire bytes added | 0 | 0 (salt = `H(keystore_id ‖ spend_secret)`) |
+| scanning | lattice `Track` per candidate | hashes only |
+| multi-chain | same-address factory per chain, chains independent | designed for many L2s; needs cross-chain state reads |
+| maturity / dependencies | Spirit proofs unreviewed (ref S14–S17) | keystore rollup not deployed; PQ ZK verify on L1 not cheap |
+
+Reading: Spirit buys unlinkability without ZK and pays in gas, unproven crypto and **no
+rotation**. Keystore buys rotation, cheap signatures and a migration path, and pays in a
+mandatory PQ ZK proof (for privacy) and new infrastructure.
+
+## 9. Key rotation and recovery
+
+Seed-only recovery is already covered (ref §4.8: every per-payment secret recomputes from the
+96-byte seed + chain). The gaps are **rotation** and **loss of the seed itself**.
+
+### 9.1 Cases
+
+| case | example | what is needed |
+|---|---|---|
+| R1 planned upgrade | ECDSA → PQ, Track R → Track D, parameter set deprecated | move every funded account to a new authoriser **before** the old one breaks |
+| R2 suspected compromise | device leaked, seed possibly copied | rotate faster than the thief spends — a race, not a guarantee |
+| R3 scheme break | lattice parameters or Spirit itself broken | same as R1 but with a deadline we don't control |
+| R4 lost seed | no backup | some second factor (guardians, cold recovery key) |
+| R5 undeployed accounts | funded, never spent → only a counterfactual address exists | rotation must work for accounts with no code yet |
+
+### 9.2 Constraints that shape every option
+
+- **The address commits to the authoriser.** CREATE2 fixes init code + salt; with D1's pinned
+  constants an undeployed account (R5) can only ever be deployed under the key it was paid
+  to. To rotate it, someone must deploy it with the *old* key first — so if the old scheme is
+  already broken (R3), an attacker deploys and drains first. **Rotation only helps if it
+  happens before the break.**
+- **Compromise of a master is immediate theft.** Anyone with the Spirit master can sign for
+  every account now; timelocks on rotation do not stop a spend. R2 needs a spend-side delay
+  (e.g. large withdrawals timelocked, cancellable by a recovery key), not just a rotation path.
+- **Anything shared across accounts links them** — a common guardian set, recovery key,
+  keystore pointer or rotation transaction, unless hidden behind a commitment or ZK.
+- **Rotating N accounts one by one costs N spend-sized ops** (millions of gas each under
+  lattice verification) and, if batched or timed together, links them.
+
+### 9.3 Options
+
+| | mechanism | rotation | lost seed | linkability | cost |
+|---|---|---|---|---|---|
+| O1 none | key fixed forever; sweep to new accounts | per-account sweep | lost | sweeps link if consolidated | N × spend |
+| O2 per-account `rotate()` | account has an upgradable authoriser slot, current key can replace it | per account | no | unlinkable if spread out | N × spend |
+| O3 keystore pointer (§8) | account validates against a shared record | **once** | via keystore's own recovery | needs PQ ZK to stay private | ZK verify per spend |
+| O4 **break-glass recovery commitment** | salt also commits to `H(recovery_pub ‖ spend_secret)`; a cold long-term recovery key (any PQ scheme, e.g. hash-based) can rotate/withdraw, after a timelock the daily key can cancel | per account, cheap verifier | yes, if the recovery key survives | **links only the accounts actually recovered**, only at the moment of use | 0 until used |
+| O5 social recovery | guardians commit per account (`H(guardian_set ‖ spend_secret)`) | per account | yes | same as O4 | 0 until used |
+
+O4/O5 fit D6 (sender derives the commitment from public data + `ss`, zero wire bytes) and D1
+(the recovery path is a second authoriser slot). A candidate combination to evaluate:
+**daily spends via one-time keys (unlinkable), plus a hash-committed cold recovery key with a
+timelock (O4)**, so a planned upgrade (R1) or a lost seed (R4) costs linkability only for the
+accounts touched, and only when used.
+
+### 9.4 Questions
+
+Q-J. **Is the account upgradable at all after deployment** (authoriser slot replaceable), or is
+     every account immutable and rotation = sweep (O1)?
+
+Q-K. **Which recovery path is in the base spec**: none, O4 cold recovery key, O5 guardians, or
+     O3 keystore? Is "linkable only when recovery is used" acceptable?
+
+Q-L. **Spend-side protection for R2**: timelock on withdrawals above a threshold, cancellable by
+     the recovery key? (Costs UX for every large spend.)
+
+Q-M. **Migration of existing ERC-8441 / scheme5 users** (EOA stealth addresses on secp256k1):
+     in scope? Only a keystore-style or pre-committed path can move them without spending
+     every EOA before a CRQC exists.
+
+Q-N. **Recovery-key scheme**: if O4, which signature — hash-based (cheap, formally verified
+     EVM verifiers exist per the SPHINCS− post, unverified here) or the same as the daily key?
