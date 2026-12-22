@@ -54,3 +54,37 @@ jobs:
           printf 'import RowZ\n#print axioms RowZ.Circuit.circuit\n' > "$RUNNER_TEMP/axioms.lean"
           lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
           ! grep -q sorryAx "$RUNNER_TEMP/axioms.txt"
+  leanvm:
+    runs-on: ubuntu-latest
+    steps:
+      # The repository uses SHA-256 object ids, which actions/checkout@v4 cannot fetch.
+      - name: Check out (SHA-256 repository)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python3 tools/gen_leanvm_claim.py --check
+      - name: Run and prove the claim program with leanVM's prover
+        working-directory: leanvm
+        run: cargo run --release --locked
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build and check the proofs against leanVM's formal specification
+        working-directory: leanvm/formal
+        run: lake build
+      - name: No sorry
+        run: "! grep -rn --include='*.lean' -E '\\bsorry\\b|\\badmit\\b' leanvm/formal/RowZVm leanvm/formal/RowZVm.lean"
+      - name: The end theorems rest on Lean's three axioms only
+        working-directory: leanvm/formal
+        run: |
+          printf 'import RowZVm\n#print axioms RowZVm.sound\n#print axioms RowZVm.knowledgeSound\n' > "$RUNNER_TEMP/axioms.lean"
+          lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
+          test "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$RUNNER_TEMP/axioms.txt")" = 2

@@ -1,0 +1,19 @@
+name = "rowz-vm"
+version = "0.1.0"
+defaultTargets = ["RowZVm"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+# leanVM's formal statement, pinned: `Spec` (the instruction set, Keccak-256, the fields) and
+# `Security` (valid executions and knowledge soundness), which requires `Spec` by path. No
+# Mathlib: the two packages import only Lean's core.
+[[require]]
+name = "security"
+git = "https://github.com/leanEthereum/leanVM"
+rev = "652b0d5b70044988073c5ebb1ae542adae741809"
+subDir = "formal/Security"
+
+[[lean_lib]]
+name = "RowZVm"
