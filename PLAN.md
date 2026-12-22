@@ -5,8 +5,8 @@
 > Code, spec and vectors land on feature branches off `main`; this branch tracks
 > what we intend and what we have decided, and is updated as answers come in.
 
-Status: **DRAFT v0 — awaiting answers to §6 (open questions).** Nothing below is decided
-unless it says *decided*.
+Status: **DRAFT v1 — first round of answers recorded in §7; second-round questions in §6.**
+Nothing below is decided unless it says *decided*.
 
 ---
 
@@ -56,72 +56,103 @@ hybrid, non-hybrid view tag, no address mapping**; the public line has moved to
 Plus a third that the reference parked and a *public* spec cannot: **§7 cost** — every spend
 verifies a lattice signature on chain at millions of gas.
 
-## 4. Proposed approach (DRAFT — pending §6)
+## 4. Approach (v1, after round-1 answers)
 
-Default proposal, to be confirmed or replaced:
+Two decisions reshape the reference's design (§7, D1–D2):
 
-- **Construction:** Spirit-style key-homomorphic ML-DSA one-time keys (the reference's
-  §4.7 `OPKGen`/`Track`/`OSKGen`), with the reference's two mandatory deviations (global CRS
-  `rho = keccak256("pq-stealth/crs/v1")`; per-one-time-key signing seed).
-- **Announcement layer:** compose with **ERC-8441** (ML-KEM-1024 + ECDH hybrid) rather than
-  restate a bare ML-KEM-768 KEM — so the shared secret that drives `OPKGen` is ERC-8441's
-  payment secret under a new domain separator (scheme5's trick: same combiner, different DS).
-  Meta-address = ERC-8441 keys + `t1 ‖ t0` (published under a new `schemeId`).
-- **Address mapping:** CREATE2 counterfactual PQ-only ERC-4337 account with pinned factory /
-  code hash / salt; spec + Solidity + Foundry tests.
-- **Parameters:** ship Track R (doubled γ, KAT parity) as reference; spec Track D as the
-  deployment profile once the soundness check is done.
-- **Shared code:** `crates/core`, `ec`, `kem` byte-identical to scheme3 (checked by
-  `check_shared.py`), port `crates/spirit` + `crates/spending` from the reference.
+- **Smart account first, construction later (D1).** The stealth address is a counterfactual
+  **smart account**; how its owner authorises a spend is a pluggable *authoriser* behind a
+  fixed interface. Spirit (key-homomorphic ML-DSA), ZK-proof spending, or anything else is a
+  later choice of authoriser — not baked into the account, the address derivation or the wire.
+- **Viewing-agnostic (D2).** The spending layer does not care how the payment was found. Any
+  viewing layer (ERC-8441 / schemeId 3, scheme5 channels and memos, classical schemeId 1, a
+  future one) hands it a per-payment secret, and the spending layer derives everything it
+  needs from that secret under its own domain separator. No KEM is restated here.
 
-## 5. Phases (DRAFT)
+Resulting layering:
+
+```
+viewing layer (any)            spending layer (this repo)                     chain
+─────────────────────          ─────────────────────────────────────────     ──────────────
+finds payment, yields   ──ss──▶ spend_secret = KDF("pq-stealth/spend/v1", ss)
+per-payment secret ss           auth_pub  = Authoriser.derive_pub(spend_meta, spend_secret)
+                                salt      = H(DS_salt ‖ authoriser_id ‖ auth_pub)
+                                address   = CREATE2(FACTORY, salt, INIT_CODE_HASH)   ──▶ stealthAddress
+recipient (spend)               auth_sk   = Authoriser.derive_sk(master, spend_secret)
+                                sig/proof = Authoriser.sign(auth_sk, userOp)          ──▶ deploy-on-first-spend,
+                                                                                         validate via verifier
+```
+
+- **Account:** minimal ERC-4337 account, PQ-only (no ECDSA co-signature, unlike Kohaku
+  `pq-account`), deployed by a factory via CREATE2 on first spend, funded by the payment
+  itself. `validateUserOp` delegates to a verifier contract selected by `authoriser_id`.
+- **Normative constants:** factory address, init-code hash, salt construction and
+  `authoriser_id` registry are pinned per spec version; changing any is a new version /
+  `schemeId`, never a silent bump (ref §4.6 fund-loss hazard).
+- **First authoriser:** to be chosen after the account exists (Q-A below). Spirit with
+  **Track R + Track D** parameters is the leading candidate (D3).
+- **Shared code:** `crates/core`, `ec`, `kem` byte-identical to scheme3 for the ERC-8441
+  adapter; the spending crates depend on the viewing layer only through `ss`.
+
+## 5. Phases (v1)
 
 | # | phase | output | exit criterion |
 |---|---|---|---|
-| 0 | **Plan & decisions** | this file, answers to §6 recorded under §7 | every §6 question answered or explicitly deferred |
-| 1 | **Scaffold** | workspace copied from scheme3 (core/ec/kem shared + `check_shared.py`), CI, licences | `cargo test --workspace`, selftests and shared-file check green |
-| 2 | **Spec draft** | `spec/ERC-SSSS-pq-spending.md` in ERCs format: keys, meta-address, announcement, sender, scanner, `OPKGen`/`Track`/`OSKGen`, spend, address mapping, security considerations (incl. S14–S17 honestly stated) | internally consistent; every MUST has a vector row or a named reason |
-| 3 | **Lattice core** | port `pqsa-spirit` (+ `ml-dsa` fork / `hybrid-array` sizes if we go fork-plus-trait), KAT parity in `c-compat` | 36 KATs byte-exact; conforming build round-trips |
-| 4 | **Spending crate** | keygen, sender, bind/scan (hoisted A), `OSKGen`, consuming `sign`, `verify`, `announce` (once mapping is decided) | scheme vectors pass; cross-category refusal; zeroisation story |
-| 5 | **Vectors** | Python generator independent of Rust (incl. an independent Spirit/ML-DSA derivation — the reference has none), `vectors/PLAN.md` | `gen_vectors.py --check` clean; Rust runs every row |
-| 6 | **Contracts** | PQ-only account + factory (CREATE2), on-chain verifier choice, Foundry tests | deploy-on-first-spend works on Anvil |
-| 7 | **Gas harness** | registration, announcement, fund, **spend** (incl. account deployment + PQ verification) measured on Anvil | `bench.py all --check` re-derives every figure |
-| 8 | **Docs & demo** | README in the scheme3/5 style, integrator notes | fresh-clone smoke test |
+| 0 | **Plan & decisions** | this file; §6 answered or deferred | round-2 answers recorded |
+| 1 | **Scaffold** | Cargo workspace + Foundry project, CI, licences; shared crates from scheme3 with `check_shared.py` | `cargo test`, `forge test`, selftests green |
+| 2 | **Spending-layer spec, account part** | `spec/ERC-SSSS-pq-spending.md`: viewing-agnostic `ss` interface, `spend_secret` KDF, authoriser interface, salt/CREATE2 derivation, account + factory behaviour, registration of the spending meta-key, deploy-on-first-spend, security considerations | every MUST has a vector row or test, or a named reason |
+| 3 | **Smart account + factory** | Solidity: PQ-only ERC-4337 account, CREATE2 factory, verifier interface; a **test authoriser** (non-PQ, test-only) so the account is exercised before a PQ one is chosen | Anvil: counterfactual address → fund → deploy-on-first-spend → transfer out |
+| 4 | **Rust spending crate (generic)** | address derivation, `spend_secret`, authoriser trait; adapters: ERC-8441 (`ss_3`), scheme5 channel memo secret | vectors pin address derivation from fixed `ss` for each adapter |
+| 5 | **Authoriser decision + first PQ authoriser** | choose construction (Spirit / ZK / other); if Spirit: port `pqsa-spirit` + spending from the reference, Track R first, Track D behind its soundness check | round-trip sign → on-chain verify on Anvil |
+| 6 | **Vectors** | independent Python generator, `vectors/PLAN.md` | `gen_vectors.py --check` clean; Rust and Solidity both run them |
+| 7 | **Gas harness** | registration, announcement (per viewing layer), fund, **first spend incl. deployment**, later spends | `bench.py all --check` re-derives every figure |
+| 8 | **Docs & demo** | README in scheme3/5 style, integrator notes | fresh-clone smoke test |
 
-## 6. Open questions (need answers before Phase 1)
+## 6. Open questions — round 2
 
-Q1. **Construction.** Spirit-style key-homomorphic ML-DSA (reference schemeId 6), or
-    something else — e.g. ZK-proof-based spending (prove knowledge of a PQ master secret and
-    the KEM-derived relation; hash-based, cheaper per the SPHINCS−/STARK line), or a
-    one-time account owned by a long-term PQ key (simple, but spends are linkable)?
+Q-A. **First PQ authoriser** — deferred by D1 until the account exists (phase 5). Candidates:
+     Spirit (key-homomorphic ML-DSA, reference code exists), ZK-proof spending, other.
 
-Q2. **Announcement layer.** Compose with ERC-8441 (ML-KEM-1024 + ECDH hybrid, like scheme5
-    does), or keep the reference's stock ML-KEM-768 with no hybrid?
+Q-B. **Where the spending meta-key is registered and signalled.** Viewing-agnostic means the
+     spending key can't ride inside one viewing scheme's meta-address. Options: (i) its own
+     ERC-6538 entry under a new `schemeId` (like scheme5's options entry); (ii) a new
+     `schemeId` per (viewing × spending) pair; (iii) a separate registry contract.
+     How does a sender know a recipient wants PQ spending (vs an EOA stealth address)?
 
-Q3. **Parameter set.** Track R (Spirit doubled γ, KAT parity) only; Track R + Track D
-    (FIPS-204-conformant signatures, verifier-compatible with ZKNOX/Kohaku); or FIPS 204 only?
+Q-C. **What the announcement carries.** For key-homomorphic authorisers the sender's derived
+     public key must reach the recipient (Spirit: `t1_ot`, 1 280–2 560 B) unless the
+     recipient recomputes it from `ss` — Spirit's `Track` can, so it need not be on the wire
+     at all; only `stealthAddress` changes. Accept "spending layer adds **zero** bytes to the
+     announcement" as a design goal?
 
-Q4. **Scope.** Spec + Rust + vectors only (like the reference — announce still refuses), or
-    the full stack incl. the CREATE2 PQ-only account, on-chain verifier and spend-gas harness?
+Q-D. **Kohaku alignment.** Reuse Kohaku `pq-account`'s ERC-4337 `BaseAccount` + `setKey`/
+     `verify` verifier interface and the deployed ZKNOX verifiers, or a fresh minimal account?
 
-Q5. **schemeId.** The reference uses 6; scheme5-public already uses 5. Is the target `6`, and
-    is "666" just the repo name? One `schemeId` for all three security categories (ref) or
-    one per category (ref §4.5 says the latter is the right shape)? Which categories?
+Q-E. **Account standard.** ERC-4337 only, or also make the account usable without a bundler
+     (e.g. a relayer/`execute` path, or EIP-7701/native AA when available)? Who pays gas for
+     the first spend (paymaster vs. funds in the account)?
 
-Q6. **Lattice core implementation.** Port the reference's hand-rolled `pqsa-spirit` as is, or
-    do the measured `ml-dsa` fork (Variant A, ~105–130 lines) + upstream `hybrid-array` PR?
+Q-F. **`schemeId` / naming.** Is "666" just the repo name? Proposed spec file name
+     `ERC-SSSS-pq-spending.md` until a number exists.
 
-Q7. **Kohaku alignment.** Should the account/factory be designed to fit Kohaku `pq-account`
-    (ERC-4337 `BaseAccount`, `setKey`/`verify` verifier interface), and is there a contact?
+Q-G. **Security analysis** (ref S14 multi-target under global A; S16 one-time key
+     distribution) — in scope here or stated as open? Only relevant if Q-A = Spirit.
 
-Q8. **Security analysis.** Are S14 (multi-target under global A) and S16 (one-time key
-    distribution estimate) in scope here, or stated as open in Security Considerations?
+Q-H. **Authors / ERC header** — same author list as ERC-8441?
 
-Q9. **Authors / ERC header** — same author list as ERC-8441?
-
-Q10. **Branch workflow** — feature work on `claude/*` branches → PRs into `main`; `PLAN` is
-    updated alongside but never merged. OK?
+Q-I. **Branch workflow** — feature work on `claude/*` branches → PRs into `main`; `PLAN` is
+     updated alongside but never merged. OK?
 
 ## 7. Decisions log
 
-_(empty — answers to §6 are recorded here with date and who decided)_
+Round 1 (2026-12-22, repo owner):
+
+- **D1 — smart account first, construction later.** Build the stealth address as a smart
+  account with a pluggable authoriser; choose Spirit vs. alternatives afterwards.
+- **D2 — viewing-agnostic.** The spending layer consumes a per-payment secret from any
+  viewing layer and does not fix a KEM.
+- **D3 — parameters: Track R + Track D** (if/when the authoriser is Spirit): doubled-γ
+  reference with KAT parity, plus a FIPS-204-conformant deployment profile gated on the
+  soundness check.
+- **D4 — scope: full stack.** Spec, Rust, vectors, contracts (account, factory, verifier),
+  and a gas harness that includes the spend.
