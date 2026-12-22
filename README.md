@@ -8,7 +8,8 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 
 > **First draft, end to end.** There is a specification, a prototype, a simulated chain,
 > independent vectors, a Row Z circuit with machine-checked soundness and completeness (Lean,
-> Clean), and motivation and cost notes. Nothing is reviewed. The base layer it
+> Clean), a Row Z claim program that leanVM proves and verifies, proved sound in Lean against
+> leanVM's own semantics, and motivation and cost notes. Nothing is reviewed. The base layer it
 > targets (EIP-8141 frame transactions and their set-key operation, EIP-8288 aggregation,
 > ethresear.ch 26495 / 26490 / 26508) is still a set of drafts. The plan lives on the `PLAN` branch, which is never merged.
 
@@ -21,8 +22,8 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | funds depend on the KEM | until the claim | no |
 | needs from the protocol | an ECDSA cutoff that exempts never-seen keys | a claim verifier (none yet) |
 | existing ERC-8441 / ERC-5564 stealth EOAs | claimed in place | — |
-| claim proof bytes (stand-in, measured here) | 7,953 (ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | unmeasured |
-| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); no prover yet |
+| claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | 111,440–190,792 (leanVM, rate 1/16 to 1/2; not zero knowledge) |
+| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`) |
 
 ## What is here
 
@@ -31,15 +32,17 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `spec/ERC-SSSS-pq-spending.md` | the ERC draft: rows for the agile-suites profile's `spend_id` table, wallet rules, migration, rotation and recovery, security |
 | `docs/why-sap.md` | why a stealth address protocol at all, and how it compares with Railgun and Privacy Pools v2 |
 | `docs/cost.md` | the same flows costed across designs, each figure sourced |
-| `docs/row-z.md` | the zero-knowledge claim: statement, proof route, what the Lean circuit proves and what it does not |
+| `docs/row-z.md` | the zero-knowledge claim: statement, proof route, what the Lean circuit and the leanVM program prove and what they do not |
 | `lean/` | Row Z's relation and claim circuit in Clean (Lean 4): byte-level spec, circuit, soundness and completeness proofs, vector checks |
+| `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4) |
 | `crates/spending` | the prototype: wallet roots, Row M, Row Z, frame transactions as structure, a simulated chain |
 | `crates/core`, `ec`, `kem`, `per-payment` | unchanged copies of the ERC-8441 (schemeId 3) crates, used for the end-to-end migration test |
 | `vectors/spending/vectors.json` | Row M and Row Z vectors from `tools/gen_vectors.py`, which does not use `crates/` |
 | `vectors/section-*.json` | ERC-8441's vectors, shared unchanged |
 | `tools/cost_estimates.py` | authorisation-cost estimates with and without EIP-8288 aggregation; `--check` holds `docs/cost.md` to them |
 | `tools/check_shared.py` | checks the shared files against `tools/shared_with_scheme3.json` |
-| `tools/gen_lean_vectors.py` | writes `lean/RowZ/Vectors.lean` from the vectors; `--check` holds it current |
+| `tools/gen_lean_vectors.py` | writes `lean/RowZ/Vectors.lean` and `leanvm/formal/RowZVm/Vectors.lean` from the vectors; `--check` holds them current |
+| `tools/gen_leanvm_claim.py` | writes the claim program for leanVM's prover (`leanvm/src/program.rs`) and for the proof (`leanvm/formal/RowZVm/Program.lean`) from one table |
 
 ## Run it
 
@@ -60,6 +63,17 @@ Mathlib's prebuilt libraries:
 
 ```bash
 cd lean && lake exe cache get && lake build
+```
+
+The leanVM part pulls leanVM's prover (Rust) and its formal packages (Lean, no Mathlib) at a
+pinned revision:
+
+```bash
+cd leanvm && cargo run --release
+```
+
+```bash
+cd leanvm/formal && lake build
 ```
 
 `crates/spending/tests/end_to_end.rs` runs the whole flow:
@@ -83,7 +97,8 @@ outsiders and to front-running.
 - **Hegota devnet → `sim::Chain`**. It enforces only the rules the rows depend on, and models
   no gas.
 - **Row Z proof → `InsecureClearProof`**. It carries the witness in the clear, for tests only.
-  The circuit in `lean/` is proved, but nothing proves with it yet.
+  `leanvm/` proves real claims, but leanVM's proofs are not zero knowledge, and the simulated
+  chain does not verify them yet.
 
 ## Related
 

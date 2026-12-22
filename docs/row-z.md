@@ -1,11 +1,13 @@
 # Row Z: the zero-knowledge claim
 
-**Status: design, with a verified circuit for the relation.** `crates/spending/src/row_z.rs`
-holds the address form and checks the relation in the clear (`relation_holds`).
-`InsecureClearProof` puts the witness in the clear so that the simulated chain can run a claim.
-It reveals `msk` and exists only for tests. `lean/` holds the relation's circuit in Clean, with
-machine-checked soundness and completeness (below). Phase 7 of `PLAN.md` builds the leanVM
-prover.
+**Status: design, with a verified circuit and a leanVM claim program proved sound.**
+`crates/spending/src/row_z.rs` holds the address form and checks the relation in the clear
+(`relation_holds`). `InsecureClearProof` puts the witness in the clear so that the simulated
+chain can run a claim. It reveals `msk` and exists only for tests. `lean/` holds the relation's
+circuit in Clean, with machine-checked soundness and completeness (path 1, below). `leanvm/`
+holds the claim as a leanVM program. leanVM's prover proves and verifies it, and a Lean proof
+against leanVM's own formal semantics shows that every valid execution implies the claim
+(path 4, below). leanVM's proofs are not zero knowledge, so the claim is not private yet.
 
 ## Why it exists
 
@@ -22,13 +24,22 @@ ECDSA available for never-seen keys after any cutoff. Row Z needs neither:
 public:   acct_commit, sighash, pq_pk          (or claim_digest over the three)
 private:  msk, ss
 relation: acct_commit = keccak256(label("pqsap/spend/zk-acct/v1") ‖ keccak256(label("pqsap/spend/zk-c/v1") ‖ msk) ‖ ss)
+
+claim_digest = keccak256(label("pqsap/spend/zk-claim/v1") ‖ acct_commit ‖ u64be(len sighash) ‖ u64be(len pq_pk) ‖ sighash ‖ pq_pk)
 ```
 
 `label(s)` is the text zero-padded to 32 bytes, so every field sits on a 16-byte boundary
 (spec §4.1). The relation is two hash invocations, over 64 and 96 bytes, one Keccak block each,
-which is a small circuit. `sighash` and `pq_pk` are bound only as public inputs, so a proof made for one key
-cannot install another. The test `row_z_claims_resist_outsiders_and_front_running` checks this
-with the stand-in proof.
+which is a small circuit. `sighash` and `pq_pk` are bound as public inputs, so a proof made for
+one key cannot install another. The test `row_z_claims_resist_outsiders_and_front_running`
+checks this with the stand-in proof.
+
+leanVM takes one 32-byte public input, so the leanVM program proves the one-input form: public
+`claim_digest`; private `msk`, `ss`, `sighash`, `pq_pk`; `claim_digest` computed from them as
+above. The verifier computes `claim_digest` from the account's `acct_commit`, the
+transaction's `sighash` and the new key, so the proof binds all three, up to a keccak256
+collision. At EIP-8141's sizes (40-byte `sighash` and `pq_pk`) that hash is 160 bytes, two
+blocks.
 
 ## The route: leanVM under EIP-8288 (Q-X default, v7.3)
 
@@ -92,10 +103,11 @@ same spec.
 | **1. Clean as the verification layer (chosen, done for the relation)** | the relation and a circuit for it, proved sound and complete in Lean | no machine-checked link from the leanVM program to the Lean circuit |
 | 2. Clean → Plonky3, wrapped in a STARK for the leanSTARK route | the verified circuit itself on chain, via EIP-8288 (its Rationale allows client-side wrapping) | a recursion layer; larger prover cost |
 | 3. contribute to Clean | a keccak256 sponge gadget, a binary-field / leanVM backend | the most work, shared with every Keccak user |
-| 4. leanVM's own Lean formalization | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
+| **4. leanVM's own Lean formalization (done, `leanvm/`)** | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
 
-Path 4 would close trust-base item 4 below, which path 1 leaves open. It became visible on reading
-leanVM's repository for this check, after path 1 was chosen.
+Path 4 became visible on reading leanVM's repository for this check, after path 1 was
+chosen. It is now done (see "The claim program in leanVM" below), and it closes trust-base
+items 1, 4 and 5 for the leanVM program.
 
 ### What `lean/` holds
 
@@ -127,10 +139,11 @@ leanVM's repository for this check, after path 1 was chosen.
    `ByteDecomposition`), which trust Lean's compiler. The `native_decide` checks in
    `Vectors.lean` and `Bridge.lean` are tests; the soundness proof does not use them.
 4. The leanVM program. Its field is binary; the circuit's is prime. Nothing connects them
-   except the shared spec. Path 4 would connect them.
+   except the shared spec and vectors. Path 4 proves the leanVM program itself against the
+   relation, over leanVM's Keccak.
 5. The binding of `sighash` and `pq_pk`. They are public inputs of the proof system, not
-   constraints of this circuit. The one-public-input form (`claim_digest`) is not in the circuit
-   yet.
+   constraints of this circuit. The one-public-input form (`claim_digest`) is not in this
+   circuit; the leanVM program proves it.
 
 ### A finding: Clean's `AbsorbBlock` is not keccak256's absorb
 
@@ -144,23 +157,101 @@ proves that on `row-z-0` the two give different digests (`absorbBlock_is_not_kec
 Row Z circuit places the lanes itself and calls `Permutation` directly. This is worth reporting
 to Clean's maintainers.
 
+## The claim program in leanVM (path 4)
+
+`tools/gen_leanvm_claim.py` writes the program twice from one table: `leanvm/src/program.rs`,
+which leanVM's prover runs, and `leanvm/formal/RowZVm/Program.lean`, which the proof reads.
+`--check` holds both current.
+
+**The program.** 32 slots of leanISA, hand-assembled, with `main`'s frame at `g^0`:
+
+- 14 `SET`s: the padding words, the three labels and the two length words, as constants;
+- 4 `KECCAK`s, one Keccak-f[1600] each: `C`, `acct_commit`, and `claim_digest`'s two blocks;
+- 4 `XOR`s: the second block of `claim_digest` (the last 24 bytes of `pq_pk` and the padding)
+  XORed into the first block's output, which the last `KECCAK` reads in the odd layout;
+- no-ops to slot 30, and the halt slot 31. A run is 31 steps.
+
+The witness enters memory as hints: `msk` in cells 13 and 14, `ss` in 2 and 3, `sighash ‖ pq_pk`
+in 24 to 28, two 64-bit words to a cell. The last `KECCAK` writes its digest into cells 0 and 1,
+which hold the public input. Every message is whole words, so each `KECCAK` reads cells as
+they are and no byte is decomposed (spec §4.1).
+
+**Measured** (`cd leanvm && cargo run --release`, a 4-vCPU cloud container, Xeon at 2.1 GHz;
+51,388 committed words). Proof sizes are deterministic and vary by row only by ~3 kB. Times are
+the range over two runs:
+
+| rate | proof | prove | verify |
+|---|---|---|---|
+| 1/2 | 188,112–190,792 bytes (four rows) | 0.76–0.95 s | 13–19 ms |
+| 1/4 | 141,944 bytes (row 0) | 0.72–0.94 s | 12 ms |
+| 1/8 | 122,872 bytes | 0.79–0.80 s | 11 ms |
+| 1/16 | 111,440 bytes | 0.79–0.97 s | 11 ms |
+
+Posted in the clear at EIP-8141's 64 gas per byte, that is 7.1M–12.2M gas of calldata alone
+(`cost.md`). Under EIP-8288 the proof travels in the mempool and the claim pays for its triple.
+
+The same run checks refusals. A wrong `msk`, `ss`, `sighash` or `pq_pk` byte, or another row's
+public input, gives no execution. A proof checked against another public input, or with one bit
+flipped, fails to verify.
+
+**What is proved** (`leanvm/formal`: Lean v4.36.0, on leanVM's own `Spec` and `Security`
+packages at the pinned revision, no Mathlib):
+
+| file | content | how it is checked |
+|---|---|---|
+| `RowZVm/Relation.lean` | the relation at the byte level over leanVM's `keccak256` (`Spec/Keccak.lean`, Ethereum's padding): `label`, `u64be`, `C`, `acct_commit`, `claim_digest`, lengths 32/32/40/40 | builds; each label equals its four words by `decide +kernel` |
+| `RowZVm/Bytes.lean` | keccak256 of whole words absorbs words: the padding is two words, one block below 16 words, two blocks from 17 to 32 | proved, for every input |
+| `RowZVm/Exec.lean`, `Run.lean`, `Cells.lean` | what one successful `SET`, `XOR` or `KECCAK` step says of memory; a run to the final state executes slots 0 to 30 once each; the two cell layouts | proved |
+| `RowZVm/Sound.lean` | **`sound`**: every `ValidExecution` of the program (leanVM's definition: the memory holds the public input and `run` reaches the final registers) holds, in the cells above, a witness of the relation on the public input's digest | proved |
+| `RowZVm/Knowledge.lean` | **`knowledgeSound`**: given leanVM's `KnowledgeSoundness` for an extractor, an adversary breaks the claim (an accepted proof whose extracted memory holds no witness) with probability at most leanVM's bound | proved from that hypothesis |
+| `RowZVm/Vectors.lean` | generated by `tools/gen_lean_vectors.py`: `C`, `acct_commit` and the 40-byte claim digest of each row, by leanVM's `keccak256` (a fourth implementation) | `decide +kernel` |
+
+`#print axioms` for `sound` and `knowledgeSound` lists only Lean's three standard axioms. CI
+checks it, with no `native_decide` or `bv_decide` anywhere.
+
+**What is not proved (the trust base of path 4).**
+
+1. That leanVM's prover and verifier implement `Spec/LeanIsa.lean`, and that its
+   `KnowledgeSoundness` holds. leanVM's `Proofs/lean_vm/LeanVM.lean` proves the latter for its
+   extractor program (`LeanVM.theorems_hold`); this repository takes it as a hypothesis and does
+   not rebuild that proof.
+2. That `program.rs` and `Program.lean` are the same program. One table writes both, and the
+   Rust run checks the program's behaviour on the rows, but nothing compares the bytecode the
+   verifier commits to with `bytecodeWords RowZVm.program`.
+3. Zero knowledge. Neither leanVM's README nor its formalization claims it. A proof may leak
+   information about `msk` and `ss`, so the program is not deployable for privacy as is.
+4. Other sizes. The program fixes `sighash` and `pq_pk` at 40 bytes, EIP-8141's sizes.
+
+Against path 1's trust base: item 1 is proved here, for every word-aligned message, over
+leanVM's Keccak (`Bytes.lean`); item 4 is closed for the leanVM program, which is proved directly
+against the relation; item 5 is inside the proved statement. The Clean circuit and the leanVM
+program share the spec and the vectors, not a proof: Clean's Keccak and leanVM's are separate
+Lean definitions, on toolchains v4.35.0 and v4.36.0.
+
 ## Open (phase 7)
 
 | question | options | what decides it |
 |---|---|---|
 | hash inside the proof (Q-X) | **keccak256 (chosen in the draft)**: leanVM proves Keccak natively (a `KECCAK` operation, proved by GKR) | settled unless the proof route changes |
 | verifier (Q-X) | a leanSTARK dependency under EIP-8288 (reserved in its draft; ~36k–105k gas per claim if enabled, `cost.md`); a contract verifier until then | whether the 26508 / EIP-8288 authors accept claim statements; a standalone proof's size and gas on L1 |
-| proof system | hash-based (STARK / FRI family), so the claim is post-quantum | proof size: no figure for this statement yet. The only PQ proof figures in hand are GordieHowe's stand-in circuit (55.5–123.9 KiB, author's), so a standalone claim on L1 is likely ~3.6–8.1M gas in calldata alone at EIP-8141's 64 gas per byte (estimate) |
+| proof system | hash-based (WHIR in leanVM), so the claim is post-quantum | measured for this statement (path 4): 111,440–190,792 bytes, so a standalone claim on L1 is ~7.1M–12.2M gas in calldata alone at EIP-8141's 64 gas per byte. Zero knowledge is what is missing |
 | verifier id on the address | a dedicated `ZK_CLAIM_VERIFIER` (marks Row Z accounts); a shared aggregated-proof id | indistinguishability (spec, Security Considerations). Under EIP-8288 the claim's triple also shows the circuit's verification-key hash, so a shared circuit is needed as well |
 | does Row M remain (Q-Y) | yes, for existing stealth EOAs and while the exemption holds | — |
 
 ## Plan for the circuit
 
-Done: the relation and a circuit for it in Clean, proved sound and complete (`lean/`). Next:
+Done:
 
-1. Write the relation as a leanVM program (two keccak256 calls), zero knowledge, against
-   `lean/RowZ/Circuit.lean`'s spec.
-2. Prove and verify locally. Record the proof size and the verifier time.
+- the relation and a circuit for it in Clean, proved sound and complete (`lean/`);
+- the relation as a leanVM program, proved and verified locally with sizes and times recorded,
+  and proved sound against leanVM's formal semantics (`leanvm/`).
+
+Next:
+
+1. Zero knowledge: a zero-knowledge leanVM or leanPCS prover. This is leanVM's and leanPCS's
+   work; the claim program does not change.
+2. Compare the bytecode leanVM's verifier commits to with `bytecodeWords RowZVm.program`
+   (trust-base item 2 of path 4).
 3. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
    `InsecureClearProof`.
 4. Ask the 26495, 26508 and EIP-8288 authors about claims as protocol-level statements

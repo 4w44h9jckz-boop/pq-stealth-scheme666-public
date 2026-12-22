@@ -34,6 +34,12 @@ EIP-8288 inputs (quoted from the EIP):
 - A STARK is over 128 kB, up to 512 kB (Motivation).
 - EIP-8288 still describes a 32-byte leanSPHINCS key; EIP-8141 now has 40 bytes. The triple
   is taken as 96 bytes, as EIP-8288 states.
+
+This repository's measurement:
+- leanvm/ proves the Row Z claim program with leanVM's prover (`cargo run --release`): the
+  proof is 111,440 bytes at rate 1/16 and 190,792 at rate 1/2 (row 0; the other rows are
+  within 3 kB at rate 1/2). It is not zero knowledge, and no EVM verifier for it exists, so the
+  in-the-clear figure is its bytes at FLOOR alone.
 """
 
 from __future__ import annotations
@@ -65,6 +71,7 @@ PIOP_GAS = (20_085, 40_396)
 PIOP_BYTES = (273, 577)
 
 STARK_BYTES = (128 * 1024, 512 * 1024)
+LEANVM_CLAIM_BYTES = (111_440, 190_792)  # measured, leanvm/ (rates 1/16 and 1/2)
 
 
 def add(*rs):
@@ -89,6 +96,10 @@ def stark_clear_calldata():
     return (STARK_BYTES[0] * FLOOR, STARK_BYTES[1] * FLOOR)
 
 
+def leanvm_claim_calldata():
+    return (LEANVM_CLAIM_BYTES[0] * FLOOR, LEANVM_CLAIM_BYTES[1] * FLOOR)
+
+
 def fmt(r):
     lo, hi = r
     return f"{lo:,}" if lo == hi else f"{lo:,}–{hi:,}"
@@ -102,6 +113,9 @@ def rows():
         ("Row M sweep or later spend (one leanSPHINCS signature)", fmt(clear), fmt(dep)),
         ("Row Z claim (claim STARK + leanSPHINCS proof of possession)",
          f"≥ {fmt(add(stark_clear_calldata(), clear))} (calldata only for the STARK; its verification is 'many millions')",
+         fmt(add(sdep, dep))),
+        ("Row Z claim, the measured leanVM proof (`leanvm/`, not zero knowledge) + leanSPHINCS proof of possession",
+         f"≥ {fmt(add(leanvm_claim_calldata(), clear))} (calldata only; no EVM verifier exists)",
          fmt(add(sdep, dep))),
         ("Row Z claim via leanPCS (PIOP figures from other statements, old design)",
          "—",

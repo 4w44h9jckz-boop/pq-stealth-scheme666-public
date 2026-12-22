@@ -211,7 +211,9 @@ claim_digest = keccak256(label("pqsap/spend/zk-claim/v1") ‖ acct_commit
 
 leanVM's public input is one 32-byte digest, so the leanVM claim program proves the statement
 with `claim_digest` as its public input (`leanvm/`, for EIP-8141's 40-byte `sighash` and
-`pq_pk`).
+`pq_pk`). The verifier recomputes `claim_digest` from the account's `acct_commit`, the
+transaction's `sighash` and the new key, so the proof binds all three, up to a keccak256
+collision.
 
 The claim transaction is:
 
@@ -333,6 +335,7 @@ claimed before a quantum computer exists. A4 does not save them.
 - Row M: `wallet_seed`, `spending_sk`, `ss` → tweak, `stealth_sk`, stealth address,
   `pq_master`, `acct_seed`.
 - Row Z: `wallet_seed`, `ss` → `msk`, `C`, `acct_commit`, address, `claim_digest`.
+- Row Z, EIP-8141's sizes: 40-byte `sighash` and `pq_pk` → `claim_digest` (`claim40_*`).
 
 Not covered by independent vectors: PQ key generation from `acct_seed` (no second
 leanSPHINCS or SLH-DSA implementation in the tree; the prototype pins a golden value), the
@@ -350,6 +353,7 @@ frame signature hash, and the verifier ids (both placeholders).
 | 4.2 Row Z address | vectors (`address`) |
 | 4.3 statement and binding | vectors (`claim_public_digest`); `row_z_claims_resist_outsiders_and_front_running` |
 | 4.3 statement as a circuit | `lean/RowZ/Circuit.lean`: a Clean circuit with soundness and completeness proved in Lean; `lean/RowZ/Vectors.lean` and `Bridge.lean` check it against the vectors |
+| 4.3 statement as a leanVM program | `leanvm/`: the claim program, run, proved and verified with leanVM's prover on the four rows, and refused on a wrong witness or public input; `leanvm/formal`: every valid execution of it implies the statement with `claim_digest` (`RowZVm.sound`, Lean, against leanVM's formal semantics); `RowZVm/Vectors.lean` checks the rows with leanVM's own Keccak-256 |
 | 5, 6, 7 | wallet guidance; no test yet |
 
 ## Reference Implementation

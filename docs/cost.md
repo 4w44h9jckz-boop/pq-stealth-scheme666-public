@@ -47,6 +47,7 @@ the base cost, the key install, transfers and pool state.
 | Row M claim (ECDSA once + leanSPHINCS proof of possession) | 328,056–354,676 | 9,000–45,264 |
 | Row M sweep or later spend (one leanSPHINCS signature) | 325,056–348,556 | 6,000–39,144 |
 | Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 8,713,664–33,902,988 (calldata only for the STARK; its verification is 'many millions') | 36,000–105,288 |
+| Row Z claim, the measured leanVM proof (`leanvm/`, not zero knowledge) + leanSPHINCS proof of possession | ≥ 7,457,216–12,559,244 (calldata only; no EVM verifier exists) | 36,000–105,288 |
 | Row Z claim via leanPCS (PIOP figures from other statements, old design) | — | 103,557–176,468 |
 | a pool's post-quantum proof (one STARK), proof part only | ≥ 8,388,608–33,554,432 (calldata only; verification 'many millions') | 30,000–66,144 |
 
@@ -66,9 +67,10 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
 - **Row Z becomes affordable, if leanSTARK dependencies are enabled** (or through leanPCS,
   whose figures here are from other statements; see `row-z.md`). In the draft they are
   reserved: a frame that uses one is invalid. A Row Z claim moves from millions of gas
-  standing alone to ~36k–105k. The claim STARK (over 128 kB by the EIP's figure; the 55.5–123.9
-  KiB from GordieHowe's stand-in in `row-z.md` is a different circuit) travels only in the
-  mempool. `MAX_STARKS_PER_TX = 1` admits one claim per transaction, which wallet rule 5 asks
+  standing alone to ~36k–105k. The claim proof travels only in the mempool. Its size is now
+  measured: leanVM proves this repository's claim program (`leanvm/`, `row-z.md`) in 111,440
+  bytes at rate 1/16 and 190,792 at rate 1/2, in line with the EIP's "over 128 kB". That proof
+  is not zero knowledge. `MAX_STARKS_PER_TX = 1` admits one claim per transaction, which wallet rule 5 asks
   for anyway.
 - **The pools' unknown post-quantum proof cost gets a number too.** Under the same reading, a
   pool's STARK costs ~30k–66k for the proof part, and its state updates are unchanged.
