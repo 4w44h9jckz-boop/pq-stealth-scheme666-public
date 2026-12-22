@@ -4,12 +4,11 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-Status: **DRAFT v6 (2026-12-22).** v6 corrects v5's comparison after checking Railgun's and
-Privacy Pools' own docs and contracts: Privacy Pools v2 has private transfers (v5 said
-self-payment only); Railgun's contracts accept shields to another user (v5 said the payer must
-already be in the pool); "any wallet can pay" was false; v5 compared unlike flows and left out
-protocol fees and past-privacy exposure. §3, §4 and §11 are rewritten; decisions in §14, open
-questions in §13.
+Status: **DRAFT v7 (2026-12-22).** v7 assumes a hash-based Ethereum (leanSPHINCS as the
+protocol's PQ verifier; ML-DSA not favoured). Row Z (zero-knowledge claim) replaces Spirit
+(Row S) as the long-term target; Spirit becomes research only; the cutoff exemption for
+never-seen keys becomes the critical protocol ask; wallets claim promptly. v6's corrected
+comparison (§3, §4, §11) is unchanged. Decisions in §14, open questions in §13.
 
 **How figures are marked.** *measured* = a receipt in a named repository. *author's* = quoted
 from a post or README and not re-run here. *estimate* = arithmetic done in this file, with its
@@ -196,7 +195,7 @@ measurements from `kem-agi-4-privacy/railgun/`.
   store classical ciphertexts now.
 - **They compose:** pool → stealth address withdrawals, and stealth address → pool sweeps.
 
-## 5. Design frame (carried from v4)
+## 5. Design frame
 
 - **Spending schemes are `spend_id` rows** in `kem-agi-4-privacy`'s agile-suites ERC-5564
   profile (§10.3 there). ERC-8441 is covered by migration guidance (§8).
@@ -205,61 +204,110 @@ measurements from `kem-agi-4-privacy/railgun/`.
 - **0 bytes added** to the announcement. Every row derives the one-time address from `ss`
   and public data, so it works with any viewing layer.
 - **Hash-based protocol verifiers cannot take a sender-derived key.** A sender can derive a
-  per-payment secp256k1 or Spirit key, not a leanSPHINCS one. Each row is a different answer
-  to that constraint.
+  per-payment secp256k1 or Spirit key, not a leanSPHINCS one. Row M answers with a classical
+  bootstrap key, Row Z with a zero-knowledge claim (§6).
 
 ## 6. Spending schemes
 
-### 6.1 Row M — migrate on first claim (default, near term)
+Under a hash-based Ethereum (leanSPHINCS as the protocol's PQ verifier, ML-DSA not favoured),
+there are only two ways to give a stealth account a key that only the recipient controls,
+without linking the recipient's accounts: a **classical bootstrap key** the sender can derive
+(Row M), or a **zero-knowledge claim** (Row Z). Every other hash-based idea (a shared
+recipient key, a Merkle tree of one-time keys, a hash lock on a recipient key) reveals a
+per-recipient value at claim time and links all of that recipient's accounts, unless a ZK
+proof hides it. Lattice key homomorphism (Spirit, Row S) is the third way and is now research
+only.
 
-- **Receive:** the address as `0x01` derives it today, `address(spending_pk + H(ss)·G)`, a
-  codeless EOA. No factory, no per-chain constants.
-- **Claim (first transaction):** **exactly the canonical Hegota migration transaction** of
-  whichever design ships: PROOF (ECDSA, stealth key) · PROOF (leanSPHINCS, a fresh
-  per-account key derived from seed and `ss`) · VERIFY · SENDER `setKey` (26508) or keystore
-  row + `0xef0101` (26495). **Nothing else in that transaction.** *(Changed in v5: the sweep
-  is no longer in the same transaction; see §7.)*
-- **Sweep / spend:** a later, separate transaction under the leanSPHINCS key, timed
-  independently of the claim.
+### 6.1 Row M — classical bootstrap, migrate on first claim (default, near term)
+
+```
+            payment                     claim (one tx)                        spend / sweep (later, separate tx)
+ ┌─────────────────────────┐   ┌────────────────────────────────────┐   ┌──────────────────────────────────┐
+ │ codeless EOA            │   │ PROOF  ECDSA       (stealth_sk)    │   │ PROOF  leanSPHINCS (pq_sk_j)     │
+ │ addr = address(         │──▶│ PROOF  leanSPHINCS (pq_pk_j)       │──▶│ VERIFY                           │
+ │   spending_pk + H(ss)·G)│   │ VERIFY                             │   │ SENDER  transfer / pool deposit  │
+ │ key never used yet      │   │ SENDER setKey(LEANSPHINCS, pq_pk_j)│   │ ~6.7 kB, ≥ ~290k gas (author's)  │
+ └─────────────────────────┘   └────────────────────────────────────┘   └──────────────────────────────────┘
+```
+
+| part | what it is |
+|---|---|
+| address | as `0x01` / ERC-8441 derive it today; no code, no factory, no per-chain constants |
+| bootstrap key | `stealth_sk = spending_sk + H(ss)`, secp256k1, used **exactly once**, in the claim |
+| PQ key | `pq_sk_j = KDF(seed, "pq-stealth/acct-key/v1" ‖ ss)` → leanSPHINCS keygen seed: unique per account, recoverable from the seed, stateless (many signatures) |
+| after the claim (26508) | still codeless; protocol keystore record `(LEANSPHINCS_VERIFIER, pq_pk_j)`; ECDSA transactions invalid; `ecrecover` `r = 0` path for permits |
+| after the claim (26495) | code `0xef0101 ‖ DEFAULT_ACCOUNT` + a keystore-contract row; `ecRecover` blocked unless vouched |
+| registry | no new key: a `spend_id` in the recipient's existing entry |
+| rotation / recovery | `setKey`, per account / seed, and 26508 policy keys |
+
+- **Claim** is **exactly the canonical Hegota migration transaction**, nothing added (D14).
+  **Sweep** is a later, separate transaction.
 - **Migrates every existing ERC-8441 / scheme5 / ERC-5564 scheme-1 stealth EOA in place.**
-- **Funds are safe** while the KEM holds and the stealth key stays unexposed until the claim;
-  after a CRQC is feared the claim goes through a private route.
-- **Lifetime limit:** it needs ECDSA-authorised `setKey` to remain available. A protocol
-  cutoff that refuses ECDSA-authorised migrations would end Row M for new payments unless
-  it exempts accounts whose key has never been seen (§8, protocol ask).
+- **Safety of an unclaimed account after a CRQC** rests on three things: the KEM keeps `ss`
+  secret (ERC-8441's ML-KEM-1024 hybrid); the claim is not visible before inclusion (private
+  route); and the protocol still accepts ECDSA-authorised `setKey` for never-seen keys
+  (D15, now the **critical** protocol ask: without it, PQ stealth payments stop at the cutoff
+  until Row Z exists).
+- **Exposure window per account = payment → claim.** Wallet rule: claim promptly (D21).
 
-### 6.2 Row S — Spirit, long-term target via ML-DSA (Track D)
+### 6.2 Row Z — zero-knowledge claim (long-term target)
 
-- **Receive:** codeless address `keccak256(0x50 ‖ VERIFIER ‖ pk)[12:]` (26508 form), with
-  `pk = CRS_V1 ‖ t1_ot` derived by sender and scanner from `ss`. This resolves the
-  reference's §4.6 address mapping **without a factory**.
-- **Spend:** no ECDSA, ever. Funds do **not** depend on the KEM.
-- **Two stages:**
-  - *Track R / Spirit verifier contract (experimental):* a Solidity lattice verifier, millions
-    of gas, above the public mempool's 100,000-gas validation budget (kem-agi
-    `frame-transactions.md`), so it needs a private route or a builder. Study only.
-  - *Track D on an ML-DSA protocol verifier (long-term target):* Track D produces **stock
-    FIPS 204 ML-DSA signatures** from per-payment keys. If Ethereum adds an ML-DSA protocol
-    verifier, a Row S account is spent exactly like a default ML-DSA account.
-- **Blocker for indistinguishability:** every Row S key starts with the same 32-byte `rho`
-  (`CRS_V1`). It blends in only under an **Ethereum-wide convention that ML-DSA accounts use a
-  shared `rho`**. That convention also helps every ML-DSA user (the matrix is expanded once:
-  roughly 55–68% of `Track`'s cost in the reference's measurements, and no ~20 KB expanded key
-  per account) and costs the open multi-target question S14 for all of them.
-- Gates: Track D soundness at doubled secret norm; an ML-DSA protocol verifier; the
-  shared-`rho` convention. Until then Row S stays experimental.
+The only hash-based way to stealth accounts that never use ECDSA and stay unlinkable.
 
-### 6.3 Row Z — ZK claim (research note)
+**Keys.** The recipient holds `msk` (from its seed) and publishes `C = H(msk)` (32 bytes) as
+its `spend_pk` for this `spend_id`.
 
-The address commits to `H(C ‖ spend_secret)` with `C` the recipient's hidden key commitment;
-the claim is a PQ-sound proof of knowledge of the opening. With block-level proof aggregation
-(EIP-8288, after Hegota) and a uniform verifier id and key format, this is the only route to
-accounts indistinguishable from default **leanSPHINCS** accounts. Not scheduled.
+**Address.** The sender computes, from public data and `ss`:
+
+```
+acct_commit = H("pq-stealth/zk-acct/v1" ‖ C ‖ ss)
+address     = keccak256(0x50 ‖ ZK_CLAIM_VERIFIER ‖ acct_commit)[12:]      (26508 form)
+```
+
+0 bytes added to the announcement; the scanner recomputes it from `ss` like any other row.
+
+**Claim statement** (public inputs: `acct_commit`, the transaction's signature hash, and the
+new key `pq_pk_j`; private: `msk`, `ss`):
+
+```
+acct_commit = H("pq-stealth/zk-acct/v1" ‖ H(msk) ‖ ss)
+```
+
+The proof reveals neither `C` nor `ss`, so claims do not link a recipient's accounts. Binding
+the signature hash and `pq_pk_j` stops a front-runner from reusing the proof for another key.
+**Who cannot claim:** the sender and a delegated scanner know `C` and `ss` but not `msk`.
+After the claim, the account `setKey`s to `pq_pk_j` (leanSPHINCS), as in Row M, so the proof
+is paid once.
+
+**Why this fits a hash-based Ethereum:** the statement is two hashes. It can be one more
+claim inside the block-level STARK that EIP-8288 (planned after Hegota) aggregates, it uses
+the same PQ proof system every pool needs (§4.3), and under aggregation a claim could look
+like any aggregated proof. It removes the bootstrap key, so funds no longer depend on the KEM
+and no cutoff exemption is needed.
+
+**Open, to be settled in phase 7:**
+- whether a protocol verifier can accept such a claim, or whether it needs a contract
+  verifier (then: proof size and verification gas standing alone on L1);
+- which hash inside the proof (SHA-256 / Keccak / Poseidon; the Miers note avoids Poseidon)
+  and whether `H` outside matches it;
+- the verifier id: unless claims share the format of ordinary aggregated proofs, the
+  `ZK_CLAIM_VERIFIER` id marks Row Z accounts (§7);
+- proof sizes: no measurement yet for this statement; the only PQ proof figures in hand are
+  GordieHowe's stand-in circuit (55.5 KiB, author's) and the projected 7.4–9.0 KiB per
+  payment under aggregation (not built).
+
+### 6.3 Row S — Spirit (research only)
+
+Demoted in v7 (D19). Spirit's long-term target was Track D signatures on an ML-DSA protocol
+verifier (former D16). If ML-DSA does not become a protocol verifier, Spirit has only a
+contract verifier: millions of gas, above the public mempool's 100,000-gas validation budget,
+and a crowd of one. Kept for study (the reference repo already has it), and D3's Track R / D
+apply only if ML-DSA returns. Address form unchanged: `keccak256(0x50 ‖ VERIFIER ‖ CRS_V1 ‖
+t1_ot)[12:]`.
 
 ### 6.4 Fallback — CREATE2 contract account
 
-The v1–v3 design (counterfactual contract account, pluggable verifier). Built only if native
-PQ accounts slip (Q-P).
+The v1–v3 design. Built only if native PQ accounts slip (Q-P).
 
 ## 7. Indistinguishability: which crowd a stealth account hides in
 
@@ -272,9 +320,8 @@ reveals beyond "an announced address spent" (wallet, scheme, timing, destination
 | row | blends in with | stands out when |
 |---|---|---|
 | M | **legacy EOAs migrating to PQ** during the Hegota migration era: the claim is the same transaction | migration wave ends ("a young account that migrates in its first transaction"); the claim and the sweep are adjacent; several claims are batched or funded from one place |
-| S, Track D, shared `rho` | **default ML-DSA accounts**, if the protocol verifier and the convention exist | without the convention: the 32-byte `rho` prefix marks every Row S key |
-| S, Spirit verifier contract | nobody (unique verifier) | always |
-| Z | default leanSPHINCS accounts, under aggregation and a uniform format | the verifier id or key format differs |
+| Z | **any account whose proofs are aggregated**, if a claim can be a protocol-level statement in the block STARK; after `setKey`, an ordinary leanSPHINCS account | the `ZK_CLAIM_VERIFIER` id is visible on the address or the claim; claims are not aggregated |
+| S (research) | nobody: a unique contract verifier; with ML-DSA, only under a shared-`rho` convention | always, today |
 
 Wallet rules derived from this (go into the ERC's Security Considerations): claim with the
 canonical transaction only; sweep separately and later; never batch claims of different
@@ -373,21 +420,24 @@ Points that matter more than the gas:
 - **SAP's PQ cost is per account and paid once** if the recipient sweeps; its open number is
   the claim transaction, which phase 5 measures.
 
-## 12. Phases (v6)
+## 12. Phases (v7)
 
 | # | phase | output | exit criterion |
 |---|---|---|---|
 | 0 | plan | this file; Q-O, Q-P, Q-U answered | decisions recorded |
-| 1 | motivation | `docs/why-sap.md` from §3–§4, every figure sourced; census refresh including L2s; Privacy Pools v2 and Railgun gas for the §11 flows (deposit, shield to another user, withdraw, unshield); whether their wallets withdraw to stealth addresses; demand from wallet teams | reviewed by the repo owner before any spec text |
+| 1 | motivation | `docs/why-sap.md` from §3–§4, every figure sourced; census refresh including L2s; Privacy Pools v2 and Railgun gas for the §11 flows; whether their wallets withdraw to stealth addresses; demand from wallet teams | reviewed by the repo owner before any spec text |
 | 2 | scaffold | Cargo workspace; shared crates from scheme3 (`check_shared.py`); local chain with frame transactions (kem-agi devnode at bogota, or a Hegota devnet) | a frame transaction runs locally |
-| 3 | spec | `spec/ERC-SSSS-pq-spending.md` as a §10.3 extension of the agile-suites profile: Motivation from phase 1; Row M; Row S (experimental); §7 wallet rules; migration; rotation/recovery; Security (KEM dependence, exposure window, cutoff ask, S14–S17) | every MUST has a vector row, a test, or a named reason |
-| 4 | Row M prototype | per-account key derivation; canonical claim transaction; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key |
-| 5 | cost | measure: claim, sweep, later spend, against `0x01`, `0x02` and the pool figures in §11 on the same chain | `bench.py --check` re-derives every figure; §11 updated, estimates replaced |
-| 6 | vectors | independent Python generator for Row M derivations and Row S addresses | `gen_vectors.py --check` clean |
-| 7 | Row S | port `pqsa-spirit` + spending; Spirit verifier contract (Track R); Track D behind its soundness check; draft the shared-`rho` convention as a separate note | sign, then PROOF-frame verify on the local chain |
-| 8 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test |
+| 3 | spec | `spec/ERC-SSSS-pq-spending.md` as a §10.3 extension of the agile-suites profile: Motivation; Row M; Row Z specified as a statement and address form, marked experimental; §7 wallet rules (including claim promptly); migration; rotation/recovery; Security (KEM dependence, exposure window, cutoff exemption) | every MUST has a vector row, a test, or a named reason |
+| 4 | Row M prototype | per-account key derivation; canonical claim; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key |
+| 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure |
+| 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean |
+| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system; proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded |
+| 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z) | posted, with this plan's reasoning |
+| 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test |
 
-## 13. Open questions (v6)
+Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
+
+## 13. Open questions (v7)
 
 Q-U. **Is §3's case strong enough to proceed?** On-chain SAP use is small and falling, and
      pools now also pay strangers. The remaining case is §3.3 (funds outside any pool, fewest
@@ -402,28 +452,34 @@ Q-P. **Native design to target:** 26495/26490 (keystore contract + `0xef0101`; E
      EIP-8151 scheduled for Hegota) or 26508 (codeless protocol keystore; a proposal).
      Default: abstract the spec, prototype on what the devnet has, track both.
 
-Q-V. **Raise two protocol asks?** (a) a migration cutoff that exempts never-seen keys (§8);
-     (b) a shared-`rho` convention for ML-DSA accounts (§6.2). Default: write each as a short
-     ethresear.ch reply after phase 3, not before.
+Q-V. **Protocol asks** (phase 8): (a) the cutoff exemption for never-seen keys (§6.1, critical);
+     (b) ZK claims as protocol-level statements under aggregation (§6.2). Default: post after
+     phase 3, with the spec text to point at.
 
-Q-W. **Blending target** (§7): Row M's migrating crowd now, ML-DSA accounts later (Row S),
-     leanSPHINCS accounts through ZK (Row Z)? Default: Row M now, Row S as the long-term
-     target, Row Z as research.
+Q-W. **Blending target** (§7): Row M's migrating crowd now, aggregated proofs later (Row Z).
+     Settled by D18 unless ML-DSA returns.
+
+Q-X. **Row Z's verifier**: protocol-level claim in the block STARK, or a contract verifier
+     until then? And which hash inside the proof? Default: specify the statement abstractly,
+     prototype with a contract verifier, ask for the protocol route (Q-V b).
+
+Q-Y. **When Row Z exists, does Row M remain?** Default: yes, for existing stealth EOAs and as
+     long as the cutoff exemption holds; new receivers may list Row Z first.
 
 Q-Q. **Private route** for claims after a CRQC is feared: what does the spec require?
 
 Q-T. **Token-only stealth accounts:** which gas option goes in the base spec (§9)?
 
-Q-A. **Build Row S now (phase 7)?** Default: yes, experimental.
-
-Q-G. Spirit security (S14, S16): stated as open.
+Q-A. Row S: research only (D19); no phase. Q-G (Spirit security S14, S16): stated as open in
+     the reference, not pursued here.
 
 Q-K. **Recovery in the base spec:** none, virtual-key policy (26508), or the keystore
      contract's own policy (26495)?
 
 Q-L. **Spend-side delay** against a stolen master?
 
-Q-N. **Per-account PQ key scheme for Row M:** leanSPHINCS only, or also ML-DSA for HSMs?
+Q-N. **Per-account PQ key scheme after the claim:** leanSPHINCS only (default, given D19), or
+     also ML-DSA for HSMs if a verifier exists?
 
 Q-F. Naming: no new `schemeId`; spec file `ERC-SSSS-pq-spending.md`. Q-H: ERC-8441 author
      list. Q-I: feature work on `claude/*` → PRs into `main`; `PLAN` never merged.
@@ -435,7 +491,7 @@ Round 1 (2026-12-22, repo owner):
 - **D1 — smart account first, construction later.** *Superseded in form by D9; the signing
   scheme stays pluggable.*
 - **D2 — viewing-agnostic.** *Kept; expressed as `spend_id` rows (D10).*
-- **D3 — Track R + Track D** for Spirit. *Kept; Track D is now Row S's long-term target (D16).*
+- **D3 — Track R + Track D** for Spirit. *Conditional since D19: applies only if ML-DSA returns.*
 - **D4 — scope: full stack.** *Kept.*
 
 Round 2 (2026-12-22, repo owner):
@@ -465,7 +521,19 @@ Round 4 (2026-12-22, repo owner, approving the v5 changes):
 - **D15 — a cutoff is acceptable only if it exempts never-seen keys**, otherwise Row M ends with
   the migration era; raised as a protocol ask, not decided here.
 - **D16 — Row S's long-term target is Track D on an ML-DSA protocol verifier with a shared-`rho`
-  convention**; the Spirit verifier contract stays experimental.
+  convention**; the Spirit verifier contract stays experimental. *Superseded by D18–D19.*
 - **D17 — the ERC must motivate SAP explicitly** (use cases, users, benefits, PQ UX, DevX, cost)
   and compare it with PQ Privacy Pools and PQ Railgun-style pools; this precedes spec text
   (phase 1).
+
+Round 5 (2026-12-22, repo owner, approving the v7 changes, on the premise that ML-DSA is not
+favoured as a protocol verifier):
+
+- **D18 — Row Z (zero-knowledge claim) is the long-term "no ECDSA ever" target**, hash-based
+  and unlinkable, sharing the PQ proof system pools need anyway.
+- **D19 — Spirit (Row S) is research only**; no phase; D3 applies only if ML-DSA returns.
+- **D20 — the cutoff exemption for never-seen keys (D15) is the critical protocol ask**,
+  because Row M's lifetime depends on it until Row Z exists.
+- **D21 — wallets claim promptly**: each account's exposure window runs from payment to claim.
+- **D22 — Row Z gets a phase**: specify the claim statement, measure it standing alone, and
+  ask the 26495 / 26508 / EIP-8288 authors about claims inside block aggregation.
