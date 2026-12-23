@@ -4,7 +4,7 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-## TL;DR (v7.8)
+## TL;DR (v7.9)
 
 **What.** Make stealth-address *spending* post-quantum on a hash-based Ethereum, keeping SAP as
 a public good that is straightforward to use (D29). Two rows of the agile-suites profile's
@@ -28,7 +28,7 @@ a public good that is straightforward to use (D29). Two rows of the agile-suites
 | spec, Rust prototype on a simulated chain, independent vectors, `why-sap.md`, `cost.md` | first draft done (§15) |
 | Row Z relation and circuit in Clean (Lean 4) | **done in v7.4**: soundness and completeness proved, no `sorry`, CI-checked; lane-level spec tied to keccak256 by vectors only (§6.2) |
 | double-check against primary sources | **done in v7.4**: cost moves to EIP-8141's calldata floors and native leanSPHINCS verifier; EIP-8141's set-key is Row M's install (Q-P); Row Z's `0x50` address is only a proposal (Q-Z) |
-| Row Z claim as a leanVM program (Q-C path 4) | **done in v7.5**: leanVM's prover proves and verifies it on the four rows (111,440–190,792 bytes, ~0.8 s to prove, 11–19 ms to verify, measured); proved sound in Lean against leanVM's own formal semantics, Lean's three axioms only, CI-checked; **not zero knowledge** (§6.2, D37) |
+| Row Z claim as a leanVM program (Q-C path 4) | **done in v7.5**: leanVM's prover proves and verifies it on the four rows (111,440–190,792 bytes, ~0.8 s to prove, 11–19 ms to verify, measured); proved sound in Lean against leanVM's own formal semantics, Lean's three axioms only, CI-checked; **not zero knowledge** (§6.2, D37). v7.9: the bytecode leanVM's verifier commits to is proved equal to the program proved |
 | Row Z claim on leanPCS (path 5) | **done in v7.6**: Row Z's two hashes as a circuit (2^18 rows) on leanPCS's zero-knowledge prover and its PIOP contract, run on revm. On the four rows: prover 0.46–0.53 s, verifier 24–27 ms, a 386-byte proof frame, 11,007 gas of PIOP execution, 29,704 gas paid; refusals checked; CI-run. Circuit tested, not proved (§6.2, D38) |
 | Row Z claim on leanPCS, deployable form | **done in v7.8**: key `ROWZ_PIOP ‖ acct_commit`, 40 zero message bytes resolved to the signing hash, `acct_commit` the only public value. leanPCS takes only its membership layout, so it runs on leanPCS with a patch kept here (six files, library code only). On the four rows: prover 0.28–0.39 s, a 382-byte frame, 10,777 gas of PIOP execution, 29,448 gas paid; refusals including another transaction's signing hash; CI-run (§6.2, D40) |
 | gas on a real chain, protocol asks, census | not started (phases 5, 8, 1) |
@@ -46,11 +46,21 @@ the relation. Gas on a frame-transaction devnet (phase 5). The protocol asks (ph
 keccak256's absorb (§6.2); EIP-8288 still describes a 32-byte leanSPHINCS key where EIP-8141
 has 40 bytes; EIP-8288's `dependency_proof_gas` charges 30,000 per leanSPHINCS triple as
 written (phase 8 ask d); leanPCS's code takes only its membership layout, where Row Z needs a
-52-byte key and a 40-byte message (the patch in `leanpcs/deployable/` is one way to do it).
+52-byte key and a 40-byte message (the patch in `leanpcs/deployable/` is one way to do it);
+on leanPCS's membership circuit, the `WiringCheck5` coefficients its Rust computes are not the
+ones its Lean run published (§6.2, v7.9).
 
 ---
 
-Status: **DRAFT v7.8 (2026-12-23).** v7.8 builds Row Z's claim in the leanPCS form a
+Status: **DRAFT v7.9 (2026-12-23).** v7.9 adds two local checks and no design change. Path 4:
+the bytecode leanVM's verifier commits to is proved in Lean to be the program the soundness
+proof is about, which closes the comparison path 4 left open. Path 5: both Row Z circuits meet
+the two conditions leanPCS's proofs need of a circuit's wiring (the pole condition, and the
+nonzero quadratic `WiringCheck5` states), and both programs now check them. On leanPCS's own
+membership circuit, though, the quadratic its Rust computes is not the one its Lean run
+published; that is recorded as a finding to send out.
+
+v7.8 builds Row Z's claim in the leanPCS form a
 deployment would use: the frame's key is `ROWZ_PIOP ‖ acct_commit` and its message the
 transaction's signing hash, so the proof signs its transaction and `claim_digest` goes. It runs
 on leanPCS with a small patch, since leanPCS's code takes only its membership layout. The frame
@@ -480,11 +490,14 @@ and no cutoff exemption is needed.
     here as a hypothesis). Keccak-256 over whole words is proved to absorb words, for every
     input. `#print axioms`: Lean's three only. Vectors by `decide +kernel`.
 
-  Not proved by path 4: that leanVM's prover and verifier implement its `Spec`; that the Rust
-  and Lean programs are the same bytecode (one table writes both; nothing compares
-  `bytecodeWords` with the verifier's commitment); zero knowledge. It closes path 1's open
-  items for the leanVM program: the one-block/keccak256 gap (proved for word-aligned messages),
-  the link to the prover, and the binding of `sighash` and `pq_pk` (inside `claim_digest`).
+  Not proved by path 4: that leanVM's prover and verifier implement its `Spec`; zero
+  knowledge. *v7.9:* the bytecode is no longer a gap. `RowZVm/Bytecode.lean` holds leanVM's
+  own encoding of the Rust program (`stacked_bytecode`, 512 words), every Rust run checks that
+  the file is current, and `RowZVm.bytecode_eq` proves the words are `bytecodeWords
+  RowZVm.program` (`decide +kernel`; propext and Quot.sound only, CI-checked). Path 4 closes
+  path 1's open items for the leanVM program: the one-block/keccak256 gap (proved for
+  word-aligned messages), the link to the prover, and the binding of `sighash` and `pq_pk`
+  (inside `claim_digest`).
   *Path 5 (v7.6, D38).* leanPCS (`leanEthereum/leanPCS`, branch `zk-with-basic-WHIR` at
   `f1c94d54`) checks a STARK's PIOP in an EVM contract and aggregates its PCS openings under
   EIP-8288. On that branch the PCS is plain WHIR, `PCS_GAS` is 5,000 per proof frame (main's
@@ -532,8 +545,16 @@ and no cutoff exemption is needed.
   Not proved by path 5: that the circuit computes the relation (tested on the vectors);
   leanPCS's protocol on its current PCS (its Lean proofs cover its own circuit on its previous
   PCS, and it says v5d "rests on tests"); its zero-knowledge hypothesis `WiringCheck5` for this
-  circuit. leanPCS's README warns that the code is unreviewed. leanVM by recursion (π2) would
-  carry path 4's program, but π2 is not zero knowledge, so it is not a private route.
+  circuit. *v7.9:* the condition `WiringCheck5` states (the `b` correction's denominator is a
+  nonzero quadratic in α) and the pole condition hold for both Row Z circuits as leanPCS's Rust
+  computes them, and both programs print the quadratic. leanPCS's Lean theorems fix its
+  membership circuit, so they would need restating for Row Z's. On that membership circuit at
+  the pinned commit, the Rust's quadratic (`c_1, c_2` = 1290193370108162130,
+  1043137373413828860) is not the one leanPCS's Lean run published (5287901263603474502,
+  1088465089426765114), with the same field and encoding; leanPCS's differential tests predate
+  its latest Rust, so the two may have drifted. Settling it needs leanPCS's Lean build.
+  leanPCS's README warns that the code is unreviewed. leanVM by recursion (π2) would carry path
+  4's program, but π2 is not zero knowledge, so it is not a private route.
 - **field conflict:** EIP-8288 mentions KoalaBear (its 2^24 trace limit), while the leanVM and
   leanPCS repositories use a binary field (GF(2^192), WHIR, Keccak). This plan follows the
   repositories until the EIP is updated;
@@ -807,13 +828,13 @@ met, ○ not started.
 | 4 | Row M prototype | per-account key derivation; canonical claim; separate sweep; migrate an ERC-8441 stealth EOA in place | claim, refuse an ECDSA tx from the old key, then sweep with the PQ key | ✅ on the simulated chain, with an SLH-DSA stand-in for leanSPHINCS; not on a devnet |
 | 5 | cost | claim, sweep, later spend, against `0x01`, `0x02` and the pool flows of §11, on one chain | `bench.py --check` re-derives every figure | ○ only stand-in proof bytes (§15) |
 | 6 | vectors | independent Python generator for Row M derivations and Row Z addresses / statement inputs | `gen_vectors.py --check` clean | ✅ `gen_vectors.py --check` clean; PQ keygen pinned as golden, not independent |
-| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system (v7.3: leanVM, keccak256; Clean as the verification layer, Q-C); proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ◐ v7.5: claim proven and verified locally with leanVM's prover, size and time measured, program proved sound in Lean against leanVM's semantics (`leanvm/`, D37); not zero knowledge. v7.6: proven in zero knowledge on leanPCS and checked by its PIOP contract on revm, 29,704 gas (`leanpcs/`, D38). v7.8: the deployable frame layout, 29,448 gas, on leanPCS with a patch (`leanpcs/deployable/`, D40); a proof of the circuit missing; questions not asked |
+| 7 | Row Z | the claim circuit (two hashes, bound to the signature hash and `pq_pk_j`) in a hash-based proof system (v7.3: leanVM, keccak256; Clean as the verification layer, Q-C); proof size and verification cost standing alone; questions to the 26495 / 26508 / EIP-8288 authors on claims as protocol-level statements | a claim proven and verified locally; size and cost recorded | ◐ v7.5: claim proven and verified locally with leanVM's prover, size and time measured, program proved sound in Lean against leanVM's semantics (`leanvm/`, D37), its bytecode proved equal to the verifier's (v7.9); not zero knowledge. v7.6: proven in zero knowledge on leanPCS and checked by its PIOP contract on revm, 29,704 gas (`leanpcs/`, D38). v7.8: the deployable frame layout, 29,448 gas, on leanPCS with a patch (`leanpcs/deployable/`, D40); a proof of the circuit missing; questions not asked |
 | 8 | protocol asks | ethresear.ch replies: (a) the cutoff exemption for never-seen keys (critical for Row M); (b) ZK claims inside block aggregation (for Row Z); and, on the EIP-8288 Magicians thread: (c) enabling leanSTARK dependencies (Row Z, pools); (d) whether `dependency_proof_gas` charges 30,000 per leanSPHINCS triple or is per scheme | posted, with this plan's reasoning | ○ |
 | 9 | docs | README in the scheme3/5 style; integrator notes; wallet rules | fresh-clone smoke test | ◐ README drafted; no fresh-clone smoke test |
 
 Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
 
-## 13. Open questions (v7.8)
+## 13. Open questions (v7.9)
 
 Q-C. **Clean for the Row Z circuit (new in v7.3)?** *v7.4: path 1 done (D32). v7.5: path 4
      done (D37): the leanVM program is proved against leanVM's own semantics, so the prover
@@ -821,8 +842,9 @@ Q-C. **Clean for the Row Z circuit (new in v7.3)?** *v7.4: path 1 done (D32). v7
      fallback; path 3 if zkSecurity / Verified-zkEVM are interested. Report the `AbsorbBlock`
      finding to Clean only with the repo owner's go-ahead. Still open for path 1: a general
      proof that Clean's lane-level spec is keccak256 (path 4 proves the analogue over leanVM's
-     Keccak). Still open for path 4: zero knowledge, and the bytecode comparison. *v7.6:
-     path 5 (leanPCS) gives zero knowledge with a circuit that is tested, not proved.*
+     Keccak). Still open for path 4: zero knowledge (v7.9: the bytecode comparison is
+     proved). *v7.6: path 5 (leanPCS) gives zero knowledge with a circuit that is tested, not
+     proved.*
 
 Q-Z. **Row Z's address form (new in v7.4).** 26508's `keccak256(0x50 ‖ verifier ‖ pk)[12:]`
      (a proposal) or EIP-8141's `CREATE2` born-keyed account (in the draft; first transaction
@@ -1058,9 +1080,14 @@ else can be done locally:
   pinned commit by `vendor.sh`. The membership-layout prototype (`leanpcs/`) stays unpatched.
   Offering the layout to leanPCS's authors waits for the repo owner's go-ahead.
 
+Round 13, continued (v7.9). Local checks, no new decision: the leanVM bytecode is proved equal
+to the program proved (path 4's trust-base item 2); the leanPCS wiring conditions are checked
+for Row Z's circuits; the `WiringCheck5` mismatch on leanPCS's membership circuit joins the
+findings to send out, with the repo owner's go-ahead.
+
 ## 15. First draft (v7.1)
 
-Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check; v7.5 `089f76b`, word-aligned inputs, `c22ab54`, the leanVM program, `c0944c5`, its Lean proof, and `8b74920`, docs; v7.6 `f4867d9`, the leanPCS claim, and `42c1340`, docs; v7.7 `34f347c`, docs on why the claim takes `ss`; v7.8 `724f307`, the deployable leanPCS form, and `f7409e9`, docs), end to end, unreviewed:
+Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check; v7.5 `089f76b`, word-aligned inputs, `c22ab54`, the leanVM program, `c0944c5`, its Lean proof, and `8b74920`, docs; v7.6 `f4867d9`, the leanPCS claim, and `42c1340`, docs; v7.7 `34f347c`, docs on why the claim takes `ss`; v7.8 `724f307`, the deployable leanPCS form, and `f7409e9`, docs; v7.9 `a30ad0b`, the leanPCS wiring checks, and `5a36375`, the leanVM bytecode proof), end to end, unreviewed:
 
 | path | what it holds |
 |---|---|
@@ -1070,7 +1097,7 @@ Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1
 | `tools/gen_vectors.py`, `vectors/spending/vectors.json` | independent Row M / Row Z vectors (HKDF and keccak self-tested against published values) |
 | `docs/why-sap.md`, `docs/cost.md`, `docs/row-z.md`, README, CI | from §3–§4 and §11 of this plan |
 | `lean/` (v7.4) | Row Z's relation and claim circuit in Clean, soundness and completeness proved; vectors and bridge checks; CI builds it and rejects `sorry` |
-| `leanvm/` (v7.5) | Row Z's claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal semantics, and its knowledge soundness from leanVM's; CI runs and checks both |
+| `leanvm/` (v7.5) | Row Z's claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal semantics, and its knowledge soundness from leanVM's; v7.9: proves that the bytecode leanVM's verifier commits to is that program; CI runs and checks both |
 | `leanpcs/` (v7.6) | Row Z's claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, leanPCS's PIOP contract checking it on revm, with gas; CI runs it |
 | `leanpcs/deployable/` (v7.8) | the same in the deployable layout (key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message), on leanPCS with `leanpcs-52-byte-key.patch` applied by `vendor.sh`; CI runs it |
 
