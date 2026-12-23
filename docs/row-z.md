@@ -21,6 +21,15 @@ ECDSA available for never-seen keys after any cutoff. Row Z needs neither:
 - knowing `ss` (by breaking the KEM, or by running the scanner) gives `C` and `acct_commit`,
   never `msk`.
 
+**The sender knows part of the witness.** The claim's witness is `msk` and `ss`, and the sender
+knows `ss`. With hash-based keys that cannot be avoided. To keep `C` hidden, the address has to
+depend on a value that only the sender and the recipient know, and the proof can show that the
+address came from the recipient's `C` only by recomputing it from `C` and that value.
+Elliptic-curve stealth addresses have the same dependency, folded into the key by addition:
+`stealth_sk = spending_sk + H(ss)`. It gives the sender no power to spend, because `msk` never
+leaves the recipient. PLAN D39 lists the variants that were considered, among them a cold
+device that signs and a hot device that proves, for hardware wallets.
+
 ## The statement
 
 ```
@@ -48,7 +57,7 @@ blocks.
 
 Both routes come from the Lean Ethereum project and share leanVM's binary field, GF(2^192),
 WHIR as the polynomial commitment, and native Keccak. leanVM claims 128-bit ROM soundness.
-The claim reaches the chain in one of two ways, leanPCS first since PLAN v7.6:
+The claim reaches the chain in one of two ways:
 
 | route | what goes on chain | cost of a claim (`cost.md`) | status |
 |---|---|---|---|
@@ -110,7 +119,7 @@ same spec.
 | **4. leanVM's own Lean formalization (done, `leanvm/`)** | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
 | **5. leanPCS's zero-knowledge PIOP with Row Z's circuit (done, `leanpcs/`)** | the claim proved in zero knowledge and checked by leanPCS's PIOP contract on revm, with its gas measured | the circuit is tested on the vectors, not proved; leanPCS's own Lean proofs cover its membership circuit on its previous PCS |
 
-Path 4 became visible on reading leanVM's repository for this check, after path 1 was
+Path 4 turned up when leanVM's repository was read for this check, after path 1 had been
 chosen. It is now done (see "The claim program in leanVM" below), and it closes trust-base
 items 1, 4 and 5 for the leanVM program. Path 5 came from leanPCS's membership example
 (2026-12-22), which proves a Merkle opening and a preimage opening in zero knowledge: Row Z's
@@ -270,9 +279,10 @@ three runs over the four rows):
 | gas | PIOP execution 11,007; standard 24,411–24,423; floor 29,704, which binds |
 | openings | about 405, 345 and 444 kB, sent in the EIP-8288 wrapper, never on chain |
 
-leanPCS measures its membership example at the same 386 bytes and 29,704 gas: the frame does
-not grow with the circuit, and the floor binds. Its prover takes 2.15 s there, on 8 cores, for
-2^22 rows. The draft adds 0.1 s per claim for proving the openings client side.
+leanPCS's draft gives its membership example the same 386 bytes and 29,704 gas: the frame does
+not grow with the circuit, and the floor binds. Its prover takes 2.4 s on 8 AVX2 cores and
+1.4 s on 8 AVX-512 cores for 2^22 rows, including an estimated 0.1 s per claim for
+aggregating the openings client side.
 
 The run checks, on every row:
 
@@ -296,8 +306,8 @@ hash. For Row Z that is `key = ROWZ_PIOP ‖ acct_commit`, and the circuit's one
 
 - the signing hash binds `pq_pk`, because the frame that installs it is signed, so
   `claim_digest` is not needed;
-- the account's check is the draft's standard one (`HASCLAIM` on `0x3428 ‖ piop_id ‖ signing
-  hash`);
+- the account's check is the draft's standard one: `HASCLAIM` on `0x34 ‖ 0x28 ‖ piop_id ‖
+  signing hash`, the two bytes being the key's length (52) and the message's (40);
 - the frame is 4 bytes shorter (382 bytes, 29,448 gas).
 
 leanPCS's code accepts only the membership layout (`k = 32`, `m = 64`), so the prototype uses

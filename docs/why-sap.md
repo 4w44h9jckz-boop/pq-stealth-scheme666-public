@@ -66,7 +66,7 @@ Stealth-address products that notify through their own servers instead of the an
 not in these counts. On-chain SAP usage is small and has fallen since 2023: Railgun's
 mainnet note count alone is ~12× all mainnet SAP announcements. The case for SAP cannot rest
 on traction, and per §0 it does not. Phase 1 refreshes this census on L2s and asks wallet
-teams (Kohaku, SAP wallets) for demand before any spec text.
+teams (Kohaku, SAP wallets) what they need.
 
 ### 1.3 What only SAP gives
 
@@ -146,9 +146,9 @@ Four families, each in its classical form today and its post-quantum form:
   public `ragequit` escape.
 
 Sources: Railgun and Privacy Pools v2 facts from their docs (docs.railgun.org,
-docs.privacypools.com, read 2026-12-22; Privacy Pools partly through a summary of its long
-docs file, so second-hand where marked in the session notes); Railgun contract details and
-measurements from `kem-agi-4-privacy/railgun/`.
+docs.privacypools.com, read 2026-12-22; some Privacy Pools facts come from a summary of its
+long docs file, so they are second-hand); Railgun contract details and measurements from
+`kem-agi-4-privacy/railgun/`.
 
 ### 2.1 Flows
 

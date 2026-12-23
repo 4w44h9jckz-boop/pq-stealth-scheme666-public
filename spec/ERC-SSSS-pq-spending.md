@@ -31,7 +31,7 @@ protocol verifier for post-quantum keys is hash-based (leanSPHINCS).
   post-quantum. Row M needs no contract and adds no announcement bytes. It also covers
   ERC-8441 and ERC-5564 scheme 1 stealth addresses that already exist.
 - **Row Z (`0xf4`, experimental)** pays a codeless account whose address commits to the
-  receiver's secret through `ss`. The receiver claims it with a zero-knowledge proof of that
+  receiver's secret, hidden by `ss`. The receiver claims it with a zero-knowledge proof of that
   secret. The account never uses ECDSA, and its funds do not depend on the KEM.
 
 ## Motivation
@@ -48,11 +48,11 @@ Every other hash-based idea reveals a per-receiver value when the account is fir
 That value links all of the receiver's accounts.
 
 Why a stealth address protocol is worth keeping at all, next to shielded pools that also pay
-strangers, is argued in `docs/why-sap.md`. In short: SAP is the ordinary-account endpoint of
-private payments. Its funds sit outside any pool, with no shared soundness assumption,
-operator, fee or admin role. It has the fewest post-quantum dependencies of any design that
-pays strangers: a KEM and a post-quantum account, and no post-quantum proof system. And it is
-where a pool's withdrawal to a fresh address lands.
+strangers, is argued in `docs/why-sap.md`. SAP is the ordinary-account endpoint of private
+payments. Its funds sit outside any pool, with no shared soundness assumption, operator, fee
+or admin role. With Row M it has the fewest post-quantum dependencies of any design that pays
+strangers: a KEM and a post-quantum account, and no post-quantum proof system. And it is where
+a pool's withdrawal to a fresh address lands.
 
 ## Specification
 
@@ -312,6 +312,12 @@ claimed before a quantum computer exists. A4 does not save them.
 - **Why `pq_master` is separate.** After the claim, `stealth_pk` is public, and a quantum
   computer recovers `stealth_sk` from it. Whoever breaks the KEM, or holds the scanner keys,
   knows `ss`. A key derived from either would be theirs.
+- **Why the Row Z claim takes `ss`, which the sender knows.** The address must hide `C`, so it
+  depends on a value that only the sender and the receiver know. With hash-based keys the claim
+  can show that the address came from the receiver's `C` only by recomputing it from `C` and
+  `ss`. Elliptic-curve stealth addresses depend on `ss` as well, through
+  `stealth_sk = spending_sk + H(ss)`, where addition folds it into the key. Knowing `ss` gives
+  no power to spend: the claim also needs `msk`.
 - **Why HKDF-SHA-256, and keccak256 for Row Z.** HKDF follows ERC-8441's wallet seed KDF.
   Row Z's hashes run inside the claim proof. keccak256 is the hash leanVM proves natively and
   the one the EVM computes, so a sender, a scanner and the proof all use one function. The

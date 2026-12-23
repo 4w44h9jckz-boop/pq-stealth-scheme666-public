@@ -1,10 +1,9 @@
 # Cost
 
-**Draft.** Taken from `PLAN.md` v7 §11, plus the prototype's proof sizes. Phase 5 measures the
-open cells on one chain, and a `bench.py --check` will re-derive every figure. Until then,
-each cell says *measured* (by the named repository), *author's* (quoted from a post),
-*estimate*, or *unmeasured*. Forks differ between sources, so the columns are not directly
-comparable.
+**Draft.** Taken from `PLAN.md` v7 §11, plus the prototype's proof sizes. Phase 5 will measure
+the open cells on one chain. Until then, each cell says *measured* (by the named repository),
+*author's* (quoted from a post), *estimate*, or *unmeasured*. Forks differ between sources, so
+the columns are not directly comparable.
 
 ## Proof bytes in this prototype (measured here, stand-in scheme)
 
@@ -90,8 +89,8 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
   EIP-8288 the extra piece is cheap.
 - **The cost moves off the transaction.** Signatures and STARKs still cross the mempool in
   aggregation wrappers. The builder carries a fixed ~256 kB per 1-second aggregation interval,
-  and the block carries one aggregate proof of up to 1 MiB. These costs are borne by the
-  network, not by the sender.
+  and the block carries one aggregate proof of up to 1 MiB. The network bears these costs,
+  not the sender.
 
 **What it means for privacy**
 
@@ -100,8 +99,8 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
 - **Row Z claims** would carry the claim circuit's verification-key hash in their triple. That
   marks them as Row Z claims unless other applications share the circuit. Under leanPCS the
   triple carries the shared `PCS_VK_HASH`, but the proof frame names Row Z's PIOP contract,
-  which marks the claim too. EIP-8288 does not
-  make claims look like ordinary signatures; it makes them cheap. `PLAN.md` §7 / D18's hope of
+  which marks the claim too. EIP-8288 does not make claims look like ordinary signatures; it
+  makes them cheap. `PLAN.md` §7 / D18's hope of
   "claims hidden among aggregated proofs" needs a shared circuit as well.
 - **Private routes** (wallet rule 3): a claim sent straight to a builder skips mempool
   aggregation, so the builder must aggregate it itself. The EIP says builders do exactly the
