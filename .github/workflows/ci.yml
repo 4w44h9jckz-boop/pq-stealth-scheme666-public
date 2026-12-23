@@ -105,7 +105,7 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Build and check the proof that Row Z's leanPCS circuit computes the relation
+      - name: Build and check the proof that Row Z's leanPCS circuit (its used rows, over the field) computes the relation
         working-directory: leanpcs/formal
         run: lake build
       - name: The rows the proof is about are the Rust's (rows.txt, which leanpcs-deployable checks too)
@@ -116,9 +116,9 @@ jobs:
       - name: The theorems rest on Lean's standard axioms only
         working-directory: leanpcs/formal
         run: |
-          printf 'import RowZPcs\n#print axioms RowZPcs.spec_build\n#print axioms RowZPcs.knowledge\n' > "$RUNNER_TEMP/axioms.lean"
+          printf 'import RowZPcs\n#print axioms RowZPcs.spec_build\n#print axioms RowZPcs.knowledge\n#print axioms RowZPcs.field_knowledge\n#print axioms RowZPcs.field_knowledge_pinned\n' > "$RUNNER_TEMP/axioms.lean"
           lake env lean "$RUNNER_TEMP/axioms.lean" | tee "$RUNNER_TEMP/axioms.txt"
-          test "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$RUNNER_TEMP/axioms.txt")" = 2
+          test "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$RUNNER_TEMP/axioms.txt")" = 4
 
   leanpcs:
     runs-on: ubuntu-latest

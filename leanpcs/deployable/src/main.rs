@@ -103,7 +103,8 @@ fn src_bytes(src: Src, out: &mut Vec<u8>) {
 }
 
 /// The rows before `finish` from [`PUBLIC_ROWS`] on, the inputs and the wires of `C` and `acct_commit`, as
-/// `RowZPcs.serialize` lays them out: their counts and Keccak-256, the lines of `rows.txt`.
+/// `RowZPcs.serialize` lays them out, then the finished circuit's used rows (the anchors, those rows, the packing
+/// rows), as `RowZPcs.serializeUsed` does: their counts and Keccak-256, the lines of `rows.txt`.
 fn rows_txt(rz: &RowZ) -> String {
     let mut bytes = Vec::new();
     for row in &rz.circuit.rows[PUBLIC_ROWS..rz.hash_rows] {
@@ -117,11 +118,19 @@ fn rows_txt(rz: &RowZ) -> String {
     for &src in rz.c.iter().chain(&rz.acct) {
         src_bytes(src, &mut bytes);
     }
+    let mut used = Vec::new();
+    for row in &rz.circuit.rows[..rz.circuit.used_rows] {
+        for src in [row.x, row.y, row.c] {
+            src_bytes(src, &mut used);
+        }
+    }
     format!(
-        "rows {}\ninputs {}\nkeccak256 {}\n",
+        "rows {}\ninputs {}\nkeccak256 {}\nused {}\nkeccak256 {}\n",
         rz.hash_rows,
         rz.circuit.inputs.len(),
-        hex::encode(keccak256(&bytes))
+        hex::encode(keccak256(&bytes)),
+        rz.circuit.used_rows,
+        hex::encode(keccak256(&used))
     )
 }
 
@@ -339,8 +348,8 @@ fn main() -> ExitCode {
     );
     check(
         rows_txt(&rz) == ROWS_TXT,
-        "the rows of the two hashes are leanpcs/formal/rows.txt's, the rows the Lean proof is about \
-         (lake exe rowz-rows checks its own)",
+        "the rows of the two hashes and the finished circuit's used rows are leanpcs/formal/rows.txt's, \
+         the rows the Lean proof is about (lake exe rowz-rows checks its own)",
         &mut failures,
     );
     // What `Index::new` asserts of the wiring, shown: v5z's pole condition, and the condition leanPCS's Lean
