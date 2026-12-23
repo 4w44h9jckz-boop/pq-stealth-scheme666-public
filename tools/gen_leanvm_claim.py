@@ -6,7 +6,9 @@
 
 One table below is the program. The Rust file feeds leanVM's prover (`leanvm/src/main.rs`); the
 Lean file is the program the soundness proof is about (`leanvm/formal/RowZVm/Sound.lean`). Both
-are written from the same list, so the program proved is the program run.
+are written from the same list, so the program proved is the program run. After a change here,
+`cargo run --release -- --write-bytecode` (from `leanvm/`) rewrites `RowZVm/Bytecode.lean`, leanVM's
+encoding of the Rust program, which Lean proves is the Lean program's bytecode.
 
 The program checks, with the public input the 32-byte `claim_digest` (memory cells 0 and 1):
 

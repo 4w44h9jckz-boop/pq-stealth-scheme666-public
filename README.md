@@ -36,7 +36,7 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `docs/cost.md` | the same flows costed across designs, each figure sourced |
 | `docs/row-z.md` | the zero-knowledge claim: statement, proof routes, what the Lean circuit, the leanVM program and the leanPCS circuit prove and what they do not |
 | `lean/` | Row Z's relation and claim circuit in Clean (Lean 4): byte-level spec, circuit, soundness and completeness proofs, vector checks |
-| `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4) |
+| `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4), and that the bytecode leanVM's verifier commits to is the program proved |
 | `leanpcs/` | the Row Z claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, and leanPCS's PIOP contract checking it on revm, with gas; in leanPCS's membership layout, on leanPCS as it is |
 | `leanpcs/deployable/` | the same in the layout a deployment would use: the key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message. leanPCS takes only its membership layout, so this runs on leanPCS with a small patch (`leanpcs-52-byte-key.patch`) |
 | `crates/spending` | the prototype: wallet roots, Row M, Row Z, frame transactions as structure, a simulated chain |
