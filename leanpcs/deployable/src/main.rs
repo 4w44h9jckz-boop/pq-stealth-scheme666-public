@@ -22,6 +22,9 @@
 //! the statement, the verifier's key check, the contract's entry and statement words). leanPCS's machine takes the
 //! message as the frame gives it, so [`resolve`] puts the signing hash in place before `LEANPCS_VERIFIER` runs.
 //!
+//! Last, the simulated chain of `crates/spending` runs with this proof behind its `ZkClaim` verifier ([`sim`]): a Row Z
+//! payment, its claim and a spend, and the claims that must be refused.
+//!
 //! `./vendor.sh && cargo run --release` (from `leanpcs/deployable/`). Exits non-zero on any failed check.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -43,6 +46,7 @@ use revm::primitives::{Address, keccak256};
 
 #[path = "../../src/common.rs"]
 mod common;
+mod sim;
 use common::{AMPLE, LOG_ROWS, OTHER_PIOP, ROWZ_PIOP, Row, bits, check, constant, hashes, range, read, rows};
 
 #[global_allocator]
@@ -443,6 +447,8 @@ fn main() -> ExitCode {
             &mut failures,
         );
     }
+
+    sim::run(&setup, &mut failures);
 
     println!("summary over {} rows", measured.len());
     println!(

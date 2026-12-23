@@ -24,9 +24,11 @@
 //! another. The sender and a delegated scanner know `C` and `ss` but not `msk`, so they cannot
 //! claim; the proof reveals neither `C` nor `ss`, so claims do not link.
 //!
-//! No proof is produced here. [`InsecureClearProof`] carries the witness **in the clear** so the
-//! simulated chain can check the relation; it reveals `msk` and must never leave a test. The
-//! leanVM program for the relation is in `leanvm/`.
+//! No proof is produced here. The simulated chain takes any [`ClaimProof`]; its default,
+//! [`InsecureClearProof`], carries the witness **in the clear** so the chain can check the
+//! relation; it reveals `msk` and must never leave a test. `leanpcs/deployable/` runs the same
+//! chain with a zero-knowledge proof on leanPCS behind [`VerifierId::ZkClaim`]; the leanVM
+//! program for the relation is in `leanvm/`.
 
 use crate::native::{Call, Installer, KeyInstall, Proof, Tx, TxBody, VerifierId, codeless_address};
 use crate::profile::keccak;
@@ -98,21 +100,29 @@ pub fn relation_holds(public: &ClaimPublic, msk: &Bytes32, ss: &Bytes32) -> bool
     acct_commit(&c, ss) == public.acct_commit
 }
 
+/// A claim proof system: what the simulated chain runs behind [`VerifierId::ZkClaim`].
+pub trait ClaimProof {
+    /// A proof, from the witness, that the relation holds for `public`.
+    fn prove(&self, public: &ClaimPublic, msk: &ZkMaster, ss: &Bytes32) -> Vec<u8>;
+
+    /// Whether `proof` shows that the relation holds for `public`.
+    fn verify(&self, public: &ClaimPublic, proof: &[u8]) -> bool;
+}
+
 /// Stand-in for a proof: the witness `msk ‖ ss` in the clear, followed by
 /// [`ClaimPublic::digest`] so that, like a real proof, it is valid for one set of public
 /// inputs only. **Reveals `msk`.** For the simulated chain only.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct InsecureClearProof;
 
-impl InsecureClearProof {
+impl ClaimProof for InsecureClearProof {
     /// Encode the witness and the public inputs it is for.
-    #[must_use]
-    pub fn prove(public: &ClaimPublic, msk: &ZkMaster, ss: &Bytes32) -> Vec<u8> {
+    fn prove(&self, public: &ClaimPublic, msk: &ZkMaster, ss: &Bytes32) -> Vec<u8> {
         [msk.0.as_slice(), ss.as_slice(), public.digest().as_slice()].concat()
     }
 
     /// Check the public-input binding and the relation.
-    #[must_use]
-    pub fn verify(public: &ClaimPublic, proof: &[u8]) -> bool {
+    fn verify(&self, public: &ClaimPublic, proof: &[u8]) -> bool {
         if proof.len() != 96 || proof[64..] != public.digest() {
             return false;
         }
@@ -125,8 +135,24 @@ impl InsecureClearProof {
 }
 
 /// The Row Z claim: a ZK proof that the claimer knows `msk` behind the account, plus a proof
-/// of possession of the new key, installing it. Nonce 0, fee from the account.
+/// of possession of the new key, installing it. Nonce 0, fee from the account. The proof is
+/// [`InsecureClearProof`]; [`claim_with`] takes another.
 pub fn claim(
+    msk: &ZkMaster,
+    ss: &Bytes32,
+    chain_id: u64,
+    installer: Installer,
+    fee: u128,
+    new_pk: Vec<u8>,
+    pq_sign: impl FnOnce(&Bytes32) -> Vec<u8>,
+) -> Tx {
+    claim_with(&InsecureClearProof, msk, ss, chain_id, installer, fee, new_pk, pq_sign)
+}
+
+/// [`claim`] with the claim proof made by `proofs`.
+#[allow(clippy::too_many_arguments)]
+pub fn claim_with(
+    proofs: &impl ClaimProof,
     msk: &ZkMaster,
     ss: &Bytes32,
     chain_id: u64,
@@ -145,7 +171,7 @@ pub fn claim(
         Proof {
             verifier: VerifierId::ZkClaim,
             public: commit.to_vec(),
-            data: InsecureClearProof::prove(&ClaimPublic { acct_commit: commit, sighash: h.to_vec(), new_pk: new_pk.clone() }, msk, ss),
+            data: proofs.prove(&ClaimPublic { acct_commit: commit, sighash: h.to_vec(), new_pk: new_pk.clone() }, msk, ss),
         },
         Proof { verifier: VerifierId::LeanSphincs, public: new_pk, data: pq_sign(&h) },
     ];

@@ -371,7 +371,7 @@ frame signature hash, and the verifier ids (both placeholders).
 | 4.3 statement and binding | vectors (`claim_public_digest`); `row_z_claims_resist_outsiders_and_front_running` |
 | 4.3 statement as a circuit | `lean/RowZ/Circuit.lean`: a Clean circuit with soundness and completeness proved in Lean; `lean/RowZ/Vectors.lean` and `Bridge.lean` check it against the vectors |
 | 4.3 statement as a leanVM program | `leanvm/`: the claim program, run, proved and verified with leanVM's prover on the four rows, and refused on a wrong witness or public input; `leanvm/formal`: every valid execution of it implies the statement with `claim_digest` (`RowZVm.sound`, Lean, against leanVM's formal semantics); `RowZVm/Vectors.lean` checks the rows with leanVM's own Keccak-256; `RowZVm/Bytecode.lean` proves that the bytecode leanVM's verifier commits to is the program proved |
-| 4.3 statement on leanPCS | `leanpcs/`: the two hashes as a circuit, proved in zero knowledge with leanPCS's prover and checked by its PIOP contract on revm on the four rows; refused for another `acct_commit`, another `claim_digest`, another PIOP key, a flipped bit, another proof's openings, a wrong `msk` or `ss`. `leanpcs/deployable/`: the same in the intended form (key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message, the account's 94 `HASCLAIM` bytes), on leanPCS with a patch; refused for another transaction's signing hash and with the message left unresolved |
+| 4.3 statement on leanPCS | `leanpcs/`: the two hashes as a circuit, proved in zero knowledge with leanPCS's prover and checked by its PIOP contract on revm on the four rows; refused for another `acct_commit`, another `claim_digest`, another PIOP key, a flipped bit, another proof's openings, a wrong `msk` or `ss`. `leanpcs/deployable/`: the same in the intended form (key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message, the account's 94 `HASCLAIM` bytes), on leanPCS with a patch; refused for another transaction's signing hash and with the message left unresolved; and behind the simulated chain's claim verifier, where a paid account is claimed and spent from, and front-running, a replayed or another account's proof, and a flipped bit in the frame or an opening are refused |
 | 5, 6, 7 | wallet guidance; no test yet |
 
 ## Reference Implementation
@@ -382,7 +382,9 @@ frame signature hash, and the verifier ids (both placeholders).
 - `row_m` and `row_z`;
 - `native`: frame transactions as structure, with a placeholder signature hash;
 - `pq`: the PQ scheme interface and the SLH-DSA stand-in;
-- `sim`: a simulated chain with A1–A5 and three ECDSA policies.
+- `sim`: a simulated chain with A1–A5, three ECDSA policies, and any claim proof behind
+  `ZK_CLAIM_VERIFIER` (the clear stand-in by default; `leanpcs/deployable/` runs it with the
+  leanPCS proof).
 
 `crates/core`, `ec`, `kem` and `per-payment` are unchanged copies from the ERC-8441 tree. They
 are used for the end-to-end migration test. Not reviewed. Not constant-time.

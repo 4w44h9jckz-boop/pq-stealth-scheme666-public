@@ -2,17 +2,18 @@
 
 **Status: design, with a verified circuit, a leanVM claim program proved sound, and a
 zero-knowledge claim on leanPCS.** `crates/spending/src/row_z.rs` holds the address form and
-checks the relation in the clear (`relation_holds`). `InsecureClearProof` puts the witness in
-the clear so that the simulated chain can run a claim. It reveals `msk` and exists only for
-tests. `lean/` holds the relation's circuit in Clean, with machine-checked soundness and
-completeness (path 1, below). `leanvm/` holds the claim as a leanVM program. leanVM's prover
-proves and verifies it, and a Lean proof against leanVM's own formal semantics shows that every
-valid execution implies the claim (path 4, below). leanVM's proofs are not zero knowledge.
-`leanpcs/` proves the claim in zero knowledge with leanPCS's prover and checks it with
-leanPCS's PIOP contract on revm (path 5, below). `leanpcs/deployable/` does it in the layout a
-deployment would use, where the proof signs its claim transaction: a 382-byte proof frame that
-pays 29,448 gas. leanPCS is a draft EIP and unreviewed code, and that layout needs a small
-patch to it, so the claim is not deployable yet.
+checks the relation in the clear (`relation_holds`). The simulated chain takes any claim proof
+(`ClaimProof`). Its default, `InsecureClearProof`, puts the witness in the clear; it reveals
+`msk` and exists only for tests. `leanpcs/deployable/` runs the same chain with a zero-knowledge
+proof in its place. `lean/` holds the relation's circuit in Clean, with machine-checked
+soundness and completeness (path 1, below). `leanvm/` holds the claim as a leanVM program.
+leanVM's prover proves and verifies it, and a Lean proof against leanVM's own formal semantics
+shows that every valid execution implies the claim (path 4, below). leanVM's proofs are not zero
+knowledge. `leanpcs/` proves the claim in zero knowledge with leanPCS's prover and checks it
+with leanPCS's PIOP contract on revm (path 5, below). `leanpcs/deployable/` does it in the
+layout a deployment would use, where the proof signs its claim transaction: a 382-byte proof
+frame that pays 29,448 gas. leanPCS is a draft EIP and unreviewed code, and that layout needs a
+small patch to it, so the claim is not deployable yet.
 
 ## Why it exists
 
@@ -359,6 +360,19 @@ message bytes, that the resolved claim is the account's 94 `HASCLAIM` bytes, and
 `acct_commit` gives the vector's address. The refusals are the prototype's, with another
 transaction's signing hash in place of another claim digest, in Rust and on chain.
 
+**On the simulated chain.** The run ends with `crates/spending`'s simulated chain, with this
+proof behind its `ZkClaim` verifier in place of `InsecureClearProof` (`src/sim.rs`). The
+chain's claim proof is the frame and the three openings, 1,196,090 bytes; under EIP-8288 the
+openings go to the block builder, not on chain. Checking it does what a block holding the
+claim does: put the signing hash in the frame's message, run `LEANPCS_VERIFIER`, compare the
+resolved claim with the account's 94 `HASCLAIM` bytes, and check that the openings prove the
+frame's statement. A receiver is paid, claims with a proof made in about half a second, and
+spends with the installed key. The chain refuses the same proof in a claim that installs
+another key (front-running), in another transaction of the account, and in another account's
+claim, and refuses the claim with one bit flipped in its frame or in an opening; each refusal
+leaves the account as it was. The chain's signing hash is a 32-byte placeholder; it enters as
+EIP-8141's 40 bytes, zero-extended.
+
 **Why not leanVM by recursion.** leanPCS also verifies leanVM proofs (π2), which would carry
 path 4's program as it is. That route is not zero knowledge: leanPCS's recursion spec says π2
 needs none, since π1 (leanVM's proof) has none. The private route is therefore a circuit of its
@@ -408,7 +422,8 @@ Done:
 - the relation as a leanPCS circuit, proved in zero knowledge with leanPCS's prover and checked
   by its PIOP contract on revm, with gas measured (`leanpcs/`);
 - the same in the layout a deployment would use, a 52-byte key (`ROWZ_PIOP ‖ acct_commit`) and
-  the signing hash as message, on leanPCS with a small patch (`leanpcs/deployable/`).
+  the signing hash as message, on leanPCS with a small patch (`leanpcs/deployable/`), and run
+  behind the simulated chain's `ZkClaim` verifier: pay, claim, spend.
 
 Next:
 
@@ -418,7 +433,5 @@ Next:
    wiring meets `WiringCheck5`'s condition as leanPCS's Rust computes it. leanPCS's Lean
    theorems would need restating for it, and the mismatch in path 5's trust-base item 2
    settled.
-3. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
-   `InsecureClearProof`.
-4. Ask the leanPCS, 26495, 26508 and EIP-8288 authors about claims as protocol-level
+3. Ask the leanPCS, 26495, 26508 and EIP-8288 authors about claims as protocol-level
    statements (phase 8).

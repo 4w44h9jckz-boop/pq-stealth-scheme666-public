@@ -3,7 +3,8 @@
 //! It enforces only the rules the spending rows depend on:
 //!
 //! - an account with no installed key is authorised by secp256k1 ECDSA (an EOA), or, for a
-//!   Row Z address, by a claim proof against its `acct_commit`;
+//!   Row Z address, by a claim proof against its `acct_commit` (any [`ClaimProof`]; the
+//!   default, [`InsecureClearProof`], is a stand-in);
 //! - an install needs a proof of possession by the new key;
 //! - once a key is installed, ECDSA no longer authorises the account;
 //! - the ECDSA cutoff ([`EcdsaPolicy`]), with or without the exemption for never-seen keys
@@ -16,7 +17,7 @@ use std::collections::HashMap;
 
 use crate::native::{self, Call, Proof, Tx, VerifierId, codeless_address};
 use crate::pq::PqScheme;
-use crate::row_z::{ClaimPublic, InsecureClearProof};
+use crate::row_z::{ClaimProof, ClaimPublic, InsecureClearProof};
 use crate::{Address, Error};
 
 /// The protocol's rule for ECDSA after a quantum computer is feared.
@@ -82,21 +83,31 @@ impl Default for Account {
     }
 }
 
-/// The chain, generic over the PQ scheme its hash-based verifier runs.
-pub struct Chain<P: PqScheme> {
+/// The chain, generic over the PQ scheme its hash-based verifier runs and the claim proof
+/// behind [`VerifierId::ZkClaim`].
+pub struct Chain<P: PqScheme, Z: ClaimProof = InsecureClearProof> {
     /// Chain id.
     pub chain_id: u64,
     /// ECDSA rule.
     pub policy: EcdsaPolicy,
     accounts: HashMap<Address, Account>,
+    claims: Z,
     _p: core::marker::PhantomData<P>,
 }
 
 impl<P: PqScheme> Chain<P> {
-    /// An empty chain.
+    /// An empty chain, with [`InsecureClearProof`] behind [`VerifierId::ZkClaim`].
     #[must_use]
     pub fn new(chain_id: u64, policy: EcdsaPolicy) -> Self {
-        Self { chain_id, policy, accounts: HashMap::new(), _p: core::marker::PhantomData }
+        Self::with_claim_proof(chain_id, policy, InsecureClearProof)
+    }
+}
+
+impl<P: PqScheme, Z: ClaimProof> Chain<P, Z> {
+    /// An empty chain, with `claims` behind [`VerifierId::ZkClaim`].
+    #[must_use]
+    pub fn with_claim_proof(chain_id: u64, policy: EcdsaPolicy, claims: Z) -> Self {
+        Self { chain_id, policy, accounts: HashMap::new(), claims, _p: core::marker::PhantomData }
     }
 
     /// Credit an address (a payment, or a faucet).
@@ -176,7 +187,7 @@ impl<P: PqScheme> Chain<P> {
                         return Err(Refusal::BadClaim);
                     }
                     let public = ClaimPublic { acct_commit: commit, sighash: h.to_vec(), new_pk: k.pk.clone() };
-                    return if InsecureClearProof::verify(&public, &p.data) { Ok(()) } else { Err(Refusal::BadClaim) };
+                    return if self.claims.verify(&public, &p.data) { Ok(()) } else { Err(Refusal::BadClaim) };
                 }
                 // An EOA: ECDSA, subject to the cutoff.
                 let ok = tx.proofs.iter().any(|p| {

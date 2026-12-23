@@ -20,6 +20,9 @@ members = [
     "crates/per-payment",
     "crates/spending",
 ]
+# leanPCS's crates, fetched by `leanpcs/deployable/vendor.sh`, belong to leanPCS's workspace. Without this, a crate
+# that depends on both them and `crates/spending` would have cargo look for their workspace settings here.
+exclude = ["leanpcs/deployable/vendor"]
 
 [workspace.package]
 edition = "2024"

@@ -26,6 +26,8 @@ prover_alloc = { path = "vendor/leanPCS/crates/prover_alloc" }
 revm = { version = "27.1.0", default-features = false, features = ["std"] }
 serde_json = "1"
 hex = "0.4"
+# The simulated chain and its Row Z flow (`crates/spending`), run here with this claim proof behind its `ZkClaim`.
+pqsa-spending = { path = "../../crates/spending" }
 
 [profile.release]
 lto = "thin"

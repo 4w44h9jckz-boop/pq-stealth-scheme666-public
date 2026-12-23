@@ -112,9 +112,9 @@ outsiders and to front-running.
 - **Verifier ids** are placeholder 20-byte values.
 - **Hegota devnet → `sim::Chain`**. It enforces only the rules the rows depend on, and models
   no gas.
-- **Row Z proof → `InsecureClearProof`**. It carries the witness in the clear, for tests only.
-  `leanpcs/` proves real claims in zero knowledge and `leanvm/` proves them without it, but the
-  simulated chain verifies neither yet.
+- **Row Z proof → `InsecureClearProof`** in `crates/spending`'s tests. It carries the witness
+  in the clear. `leanpcs/deployable/` runs the same simulated chain with its zero-knowledge
+  proof in that place; `leanvm/`'s proofs, which are not zero knowledge, are not run there.
 - **`ROWZ_PIOP`**, the leanPCS PIOP contract's address in `leanpcs/`, is a placeholder too.
   `leanpcs/deployable/` takes each vector's 40-byte `sighash` as the transaction's signing
   hash, which it puts in place of the frame's zero message as EIP-8141 would.
