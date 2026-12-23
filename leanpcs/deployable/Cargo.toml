@@ -1,0 +1,32 @@
+# The Row Z claim in its deployable leanPCS form: the proof frame's key is `ROWZ_PIOP ‖ acct_commit` (52 bytes) and
+# its message the transaction's 40-byte signing hash, so the proof signs its transaction.
+#
+# leanPCS's code takes only its membership example's layout (a 32-byte key, a 64-byte message), so this crate builds
+# leanPCS patched: `./vendor.sh` fetches the commit the prototype pins (`zk-with-basic-WHIR` on 2026-12-22) into
+# `vendor/leanPCS` and applies `leanpcs-52-byte-key.patch`. Run it before `cargo`.
+
+[workspace]
+# leanPCS's crates are path dependencies of their own workspace, not members of this one.
+exclude = ["vendor"]
+
+[package]
+name = "rowz-leanpcs-deployable"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+quotient = { path = "vendor/leanPCS/crates/membership/quotient" }
+evm = { path = "vendor/leanPCS/crates/membership/evm" }
+evm_link = { path = "vendor/leanPCS/crates/evm_link", features = ["machine"] }
+pcs_claim = { path = "vendor/leanPCS/crates/pcs_claim" }
+prover_alloc = { path = "vendor/leanPCS/crates/prover_alloc" }
+# leanPCS's EVM machine is revm's; the same version, for its `Address` and `keccak256`.
+revm = { version = "27.1.0", default-features = false, features = ["std"] }
+serde_json = "1"
+hex = "0.4"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

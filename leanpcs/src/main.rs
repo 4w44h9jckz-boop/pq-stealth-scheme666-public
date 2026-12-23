@@ -37,103 +37,12 @@ use quotient::v5z::index::Index;
 use quotient::v5z::verifier::{Openings, open, verify, verify_openings};
 use quotient::v5z::{prover, supported, table_vars};
 use revm::primitives::Address;
-use serde_json::Value;
+
+mod common;
+use common::{AMPLE, LOG_ROWS, OTHER_PIOP, ROWZ_PIOP, Row, bits, check, hashes, range, read, rows};
 
 #[global_allocator]
 static ALLOCATOR: prover_alloc::ProverAlloc = prover_alloc::ProverAlloc;
-
-const VECTORS: &str = include_str!("../../vectors/spending/vectors.json");
-
-/// The circuit's size: the smallest that holds its rows (checked in [`build`]).
-const LOG_ROWS: usize = 18;
-
-/// The PIOP contract's address, in the proof frame's key: a placeholder, as the spec's
-/// `ZK_CLAIM_VERIFIER` is (`0x…50f4`).
-const ROWZ_PIOP: [u8; 20] = address(0xf4);
-/// Another PIOP contract's address, for the refusals.
-const OTHER_PIOP: [u8; 20] = address(0xf5);
-
-const fn address(last: u8) -> [u8; 20] {
-    let mut a = [0u8; 20];
-    a[18] = 0x50;
-    a[19] = last;
-    a
-}
-
-/// Gas enough for any run of the contract.
-const AMPLE: u64 = 1_000_000;
-
-struct Row {
-    name: String,
-    msk: [u8; 32],
-    ss: [u8; 32],
-    c: [u8; 32],
-    acct: [u8; 32],
-    digest: [u8; 32],
-}
-
-fn hex32(v: &Value, key: &str) -> [u8; 32] {
-    let s = v[key].as_str().unwrap_or_else(|| panic!("missing {key}"));
-    hex::decode(s).expect("hex").try_into().expect("32 bytes")
-}
-
-fn rows() -> Vec<Row> {
-    let all: Value = serde_json::from_str(VECTORS).expect("vectors.json");
-    all["row_z"]
-        .as_array()
-        .expect("row_z")
-        .iter()
-        .map(|v| Row {
-            name: v["name"].as_str().unwrap().to_string(),
-            msk: hex32(v, "msk"),
-            ss: hex32(v, "ss"),
-            c: hex32(v, "spend_pk_c"),
-            acct: hex32(v, "acct_commit"),
-            digest: hex32(v, "claim40_public_digest"),
-        })
-        .collect()
-}
-
-/// `label(s)`: the ASCII text zero-padded to 32 bytes (spec §4.1).
-fn label(s: &str) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    out[..s.len()].copy_from_slice(s.as_bytes());
-    out
-}
-
-/// Bytes as constant wires, bit `i` the bit `i % 8` of byte `i / 8` (the builder's order).
-fn constant(bytes: &[u8]) -> Vec<Src> {
-    (0..8 * bytes.len())
-        .map(|i| {
-            if (bytes[i / 8] >> (i % 8)) & 1 == 1 {
-                Src::One
-            } else {
-                Src::Zero
-            }
-        })
-        .collect()
-}
-
-/// Bytes as input bits, in the same order.
-fn bits(bytes: &[u8]) -> Vec<bool> {
-    (0..8 * bytes.len())
-        .map(|i| (bytes[i / 8] >> (i % 8)) & 1 == 1)
-        .collect()
-}
-
-/// Keccak-256 of a 96-byte message, one block: the builder has the 64-byte case only.
-fn keccak256_96(b: &mut Builder, message: &[Src]) -> Vec<Src> {
-    assert_eq!(message.len(), 768);
-    let mut state = [[Src::Zero; 64]; 25];
-    for (i, &bit) in message.iter().enumerate() {
-        state[i / 64][i % 64] = bit;
-    }
-    // Keccak's padding of 96 bytes in one 136-byte block: 0x01 at byte 96, 0x80 at byte 135.
-    state[12][0] = Src::One;
-    state[16][63] = Src::One;
-    let out = b.keccak_f(state);
-    (0..256).map(|i| out[i / 64][i % 64]).collect()
-}
 
 /// The Row Z circuit and the wires of its two digests.
 struct RowZ {
@@ -150,11 +59,7 @@ fn build(log_rows: usize) -> RowZ {
     let msk: Vec<Src> = (0..256).map(|_| b.input()).collect();
     let ss: Vec<Src> = (0..256).map(|_| b.input()).collect();
     let digest: Vec<Src> = (0..256).map(|_| b.input()).collect();
-    let c = b.keccak256_64(&[constant(&label("pqsap/spend/zk-c/v1")), msk].concat());
-    let acct = keccak256_96(
-        &mut b,
-        &[constant(&label("pqsap/spend/zk-acct/v1")), c.clone(), ss].concat(),
-    );
+    let (c, acct) = hashes(&mut b, msk, ss);
     let hash_rows = b.len();
     let public: [Vec<Src>; PUBLIC_WORDS] = public_words(&acct, &digest);
     assert!(public.iter().all(|w| w.len() == WORD_BITS));
@@ -169,20 +74,6 @@ fn build(log_rows: usize) -> RowZ {
 
 fn inputs(msk: &[u8; 32], ss: &[u8; 32], digest: &[u8; 32]) -> Vec<bool> {
     [bits(msk), bits(ss), bits(digest)].concat()
-}
-
-/// 32 bytes from 256 wires, given every row's output bit.
-fn read(v: &[u8], wires: &[Src]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    for (i, &w) in wires.iter().enumerate() {
-        let bit = match w {
-            Src::One => 1,
-            Src::Row(r) => v[r as usize],
-            Src::Zero | Src::Three | Src::Free => 0,
-        };
-        out[i / 8] |= bit << (i % 8);
-    }
-    out
 }
 
 fn statement(acct: [u8; 32], digest: [u8; 32], piop: [u8; 20]) -> Statement {
@@ -232,13 +123,6 @@ struct Measured {
     floor: u64,
     total: u64,
     opening_bytes: [usize; 3],
-}
-
-fn check(ok: bool, what: &str, failures: &mut usize) {
-    println!("  {} {what}", if ok { "ok  " } else { "FAIL" });
-    if !ok {
-        *failures += 1;
-    }
 }
 
 fn prove_row(s: &Setup, row: &Row, failures: &mut usize) -> (Measured, Statement, Proof, Openings, [u8; 40]) {
@@ -319,14 +203,6 @@ fn prove_row(s: &Setup, row: &Row, failures: &mut usize) -> (Measured, Statement
         opening_bytes: [openings.0[0].len(), openings.0[1].len(), openings.0[2].len()],
     };
     (measured, st, proof, openings, pcs)
-}
-
-fn range(xs: impl Iterator<Item = f64>, scale: f64, digits: usize) -> String {
-    let v: Vec<f64> = xs.map(|x| x * scale).collect();
-    let (lo, hi) = v
-        .iter()
-        .fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
-    format!("{lo:.digits$}–{hi:.digits$}")
 }
 
 fn main() -> ExitCode {

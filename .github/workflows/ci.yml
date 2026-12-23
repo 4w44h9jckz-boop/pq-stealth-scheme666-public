@@ -103,3 +103,21 @@ jobs:
       - name: Prove the claim with leanPCS's zero-knowledge prover and check it with its PIOP contract
         working-directory: leanpcs
         run: cargo run --release --locked
+
+  leanpcs-deployable:
+    runs-on: ubuntu-latest
+    steps:
+      # The repository uses SHA-256 object ids, which actions/checkout@v4 cannot fetch.
+      - name: Check out (SHA-256 repository)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Fetch leanPCS at the pinned commit and apply the 52-byte-key patch
+        working-directory: leanpcs/deployable
+        run: ./vendor.sh
+      - name: Prove the claim in its deployable form (key ROWZ_PIOP ‖ acct_commit, the signing hash as message)
+        working-directory: leanpcs/deployable
+        run: cargo run --release --locked

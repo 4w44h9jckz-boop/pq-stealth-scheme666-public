@@ -1,0 +1,385 @@
+Row Z's deployable layout for leanPCS's v5d PIOP (pq-stealth-scheme666, leanpcs/deployable/).
+
+Against leanEthereum/leanPCS f1c94d54f19892d6104e1f7f48e5723d6e5d1af2 (branch zk-with-basic-WHIR,
+2026-12-22); `vendor.sh` fetches that commit and applies this patch.
+
+The membership example's proof frame has a 32-byte key (the PIOP contract's address and an empty
+piop_key) and a 64-byte message (y ‖ root), which fill the circuit's eight public words. This patch
+gives the v5d statement and contract the layout of a proof that signs its transaction (the draft's
+"How a proof signs its transaction"):
+
+- key = piop (20) ‖ piop_key (32), k = 52. The piop_key is the circuit's public value: the
+  statement's first four words. The other four are zero, and the contract's recorder folds them.
+- msg = the 40-byte signing hash, m = 40. The frame carries 40 zero bytes, which EIP-8141 resolves.
+  The transcript absorbs the resolved claim before any challenge, which binds the signing hash.
+- The Rust verifier accepts a nonempty piop_key, and the contract's entry checks the lengths 52, 40
+  instead of an empty piop_key.
+
+Only library code changes. The membership example's tests, benches and examples, which build
+membership statements, are not ported; `Secret::public` gives a membership secret's y and root.
+
+diff --git a/crates/membership/evm/src/codegen.rs b/crates/membership/evm/src/codegen.rs
+index 40bd498..32968d0 100644
+--- a/crates/membership/evm/src/codegen.rs
++++ b/crates/membership/evm/src/codegen.rs
+@@ -23,17 +23,16 @@ const SEED_SCRATCH: usize = 0xe0;
+ /// The longest transcript name the seed lays out: the low bytes of the word at 0.
+ const MAX_NAME: usize = 32;
+ 
+-/// The input's first bytes, the proof frame's resolved claim `k || m || piop || y || root`
+-/// (`quotient::statement::Statement::resolved_claim`): `k = 32` (the key the contract's address then 12 zero bytes,
+-/// an empty `piop_key`), `m = 64`.
++/// The input's first bytes, the proof frame's resolved claim `k || m || piop || msg`
++/// (`quotient::statement::Statement::resolved_claim`): `k = 52` (the key the contract's address then its 32-byte
++/// `piop_key`, the circuit's public value), `m = 40` (the signing hash).
+ pub const CLAIM_BYTES: usize = quotient::statement::RESOLVED_CLAIM_BYTES;
+-/// Where the input holds the key's `piop_key` (after the 20-byte address), and its bytes: zero, an empty key.
+-pub const PIOP_KEY_AT: usize = 2 + 20;
+-pub const PIOP_KEY_BYTES: usize = quotient::statement::KEY_BYTES - 20;
++/// Where the input holds the key's `piop_key`, after the 20-byte address.
++pub const PIOP_KEY_AT: usize = quotient::statement::PIOP_KEY_AT;
+ /// The claim's two length bytes, as one big-endian number.
+-pub const CLAIM_HEADER: usize = (quotient::statement::KEY_BYTES << 8) | 64;
+-/// Where the input holds the statement's two words (the claim's `msg`).
+-pub const STATEMENT: usize = quotient::statement::MSG_AT;
++pub const CLAIM_HEADER: usize = (quotient::statement::KEY_BYTES << 8) | quotient::statement::MSG_BYTES;
++/// Where the input holds the statement's nonzero words: the `piop_key`.
++pub const STATEMENT: usize = PIOP_KEY_AT;
+ /// Where the input holds the two commitments' 40-byte roots, the transcript's first bytes; the proof's other scalars
+ /// follow them.
+ pub const COMMITMENT: usize = CLAIM_BYTES;
+@@ -103,7 +102,8 @@ impl Dag for Nodes<'_> {
+         let read = |offset: usize| Piece::Calldata { offset, len: 32 };
+         match self.graph.nodes[id as usize] {
+             Node::Const(limbs) => front::code(push(&word(limbs))),
+-            // A statement word: the eight bytes at `STATEMENT + 8 k`, the word's top.
++            // A statement word: the eight bytes at `STATEMENT + 8 k`, the word's top (the `piop_key`'s; the recorder
++            // makes the others constants).
+             Node::Statement(k) => vec![
+                 read(STATEMENT + 8 * k as usize),
+                 bytes(&[&[CALLDATALOAD], &push_usize(192), &[SHR]]),
+@@ -147,7 +147,7 @@ impl Dag for Nodes<'_> {
+                 )
+             }
+             // The label: the name, the circuit's commitment (its 40-byte root and out-of-domain answer, two constants of
+-            // the code), then the resolved claim copied from the input, `L + 64 + 98` bytes from `32 − L` for a name
++            // the code), then the resolved claim copied from the input, `L + 64 + 94` bytes from `32 − L` for a name
+             // of `L` bytes. The name is the low `L` bytes of the word at 0; the commitment's words at 32 and 64, the
+             // claim at 96.
+             Node::Seed => {
+@@ -212,9 +212,9 @@ pub struct Contract {
+ 
+ /// The contract, its transcript named `name` (the label's first bytes, 1 to 32 of them), for the circuit committed as
+ /// `index` (its two words, constants of the code). Its input is the proof frame's resolved claim ([`CLAIM_BYTES`]:
+-/// `32 || 64 || piop || y || root`) then the transcript: the commitments' roots and `inputs` scalars of the proof, of
++/// `52 || 40 || piop || msg`) then the transcript: the commitments' roots and `inputs` scalars of the proof, of
+ /// `SCALAR_BYTES` each. It reverts on input of another length, on value, or on a claim whose two length bytes are not
+-/// `32, 64`, unless every node of `graph.nonzero` is nonzero (checked after the entry's checks); else it writes
++/// `52, 40`, unless every node of `graph.nonzero` is nonzero (checked after the entry's checks); else it writes
+ /// `outputs` to a region of fresh memory, one word each, and ends as `ending` says. It reads no storage and makes no
+ /// call: it runs in EIP-8141's pure context.
+ pub fn compile(
+@@ -245,8 +245,8 @@ pub fn compile(
+         Node::Hash(_, _, n) => *n as usize,
+         _ => 0,
+     });
+-    // Not a call of the verifier: input of another length, value, a claim of other lengths than `32, 64`, or a
+-    // nonempty `piop_key` (the key's 12 bytes after the address, `22..34`, not all zero).
++    // Not a call of the verifier: input of another length, value, or a claim of other lengths than `52, 40`. Any
++    // `piop_key` is accepted: it is the circuit's public value.
+     let entry = [
+         &[CALLDATASIZE][..],
+         &push_usize(calldata_len),
+@@ -255,10 +255,6 @@ pub fn compile(
+         &[SHR],
+         &push_usize(CLAIM_HEADER),
+         &[XOR, OR],
+-        &push_usize(PIOP_KEY_AT),
+-        &[CALLDATALOAD],
+-        &push_usize(256 - 8 * PIOP_KEY_BYTES),
+-        &[SHR, OR],
+     ]
+     .concat();
+     let source = Source {
+diff --git a/crates/membership/evm/src/contract.rs b/crates/membership/evm/src/contract.rs
+index be86e8c..ef36228 100644
+--- a/crates/membership/evm/src/contract.rs
++++ b/crates/membership/evm/src/contract.rs
+@@ -30,7 +30,14 @@ impl Recorder {
+ 
+ impl Channel<Sym> for Recorder {
+     fn statement(&mut self) -> [Sym; PUBLIC_WORDS] {
+-        std::array::from_fn(|k| Sym::new(Node::Statement(k as u8)))
++        // The words after the `piop_key`'s are zero: constants, which the recorder folds.
++        std::array::from_fn(|k| {
++            Sym::new(if k < quotient::statement::KEY_WORDS {
++                Node::Statement(k as u8)
++            } else {
++                Node::Const([0; 3])
++            })
++        })
+     }
+ 
+     fn next_root(&mut self) -> Result<[Sym; 2], TranscriptError> {
+diff --git a/crates/membership/evm/src/v5z.rs b/crates/membership/evm/src/v5z.rs
+index 8e69e5d..cb5b0a8 100644
+--- a/crates/membership/evm/src/v5z.rs
++++ b/crates/membership/evm/src/v5z.rs
+@@ -18,25 +18,26 @@
+ //!
+ //! # The proof frame
+ //!
+-//! `data = claim || statement (40) || transcript`, [`frame`]: `claim = 32 || 64 || piop || y || root` (the key the
+-//! contract's address, no `piop_key`; the message the membership statement), `statement` the claims' `pcs_statement`,
+-//! the transcript [`TRANSCRIPT_LEN`] (248) bytes. The contract's input is the claim then the transcript,
+-//! [`INPUT_LEN`] (346) bytes:
++//! `data = claim || statement (40) || transcript`, [`frame`]: `claim = 52 || 40 || piop || bytes(40)` (the key the
++//! contract's address and its 32-byte `piop_key`, the circuit's public value; the message 40 zero bytes, which
++//! EIP-8141 resolves to the transaction's signing hash), `statement` the claims' `pcs_statement`, the transcript
++//! [`TRANSCRIPT_LEN`] (248) bytes. The contract's input is the resolved claim then the transcript, [`INPUT_LEN`] (342)
++//! bytes:
+ //!
+ //! | bytes      | what                                                                                          |
+ //! |------------|-----------------------------------------------------------------------------------------------|
+-//! | `0..2`     | `32, 64`: the key's and the message's lengths                                                 |
+-//! | `2..34`    | `piop`, the key: the contract's address, then 12 zero bytes (an empty `piop_key`)             |
+-//! | `34..66`   | `y`                                                                                           |
+-//! | `66..98`   | `root`                                                                                        |
+-//! | `98..178`  | the roots of `W`'s commitment and of `T`'s, 40 bytes each                                     |
+-//! | `178..346` | the proof's seven other scalars, 24 bytes each, big-endian, in the stream's order: `W`'s and `T`'s out-of-domain answers, `X`, `C`, `S`, `next_u`, `next_v` |
++//! | `0..2`     | `52, 40`: the key's and the message's lengths                                                 |
++//! | `2..54`    | `piop`, the key: the contract's address, then its `piop_key`                                  |
++//! | `54..94`   | `msg`, the signing hash                                                                       |
++//! | `94..174`  | the roots of `W`'s commitment and of `T`'s, 40 bytes each                                     |
++//! | `174..342` | the proof's seven other scalars, 24 bytes each, big-endian, in the stream's order: `W`'s and `T`'s out-of-domain answers, `X`, `C`, `S`, `next_u`, `next_v` |
+ //!
+-//! The transcript's label absorbs the whole claim (`quotient::v5z::verifier::label`: the name `membership-v5d`, the
+-//! circuit's commitment, the claim) before any challenge. The contract reverts on input of another length, on value,
+-//! on a claim's lengths other than `32, 64`, and on a proof the verifier rejects; otherwise it returns the statement,
+-//! 40 bytes. A contract trusting the proof tests `HASCLAIM(LEANPCS_VERIFIER, p, 98)` on the claim, never the PIOP
+-//! contract's.
++//! The transcript's label absorbs the whole resolved claim (`quotient::v5z::verifier::label`: the name
++//! `membership-v5d`, the circuit's commitment, the claim) before any challenge. The contract reverts on input of
++//! another length, on value, on a claim's lengths other than `52, 40`, and on a proof the verifier rejects; otherwise
++//! it returns the statement, 40 bytes. A contract trusting the proof tests `HASCLAIM(LEANPCS_VERIFIER, p, 94)` on the
++//! resolved claim, never the PIOP contract's. (Patched, pq-stealth-scheme666 `leanpcs/deployable/`: the membership
++//! example's claim was `32 || 64 || piop || y || root`.)
+ //!
+ //! **Deployment**: the creation code ([`init_code`]), no argument; one contract a circuit commitment.
+ 
+@@ -45,7 +46,7 @@ use pcs_claim::lean_pcs::PcsClaim;
+ use pcs_claim::{element_bytes, element_of};
+ use primitives::field::F192;
+ use quotient::opening::{Claim, Commitment};
+-use quotient::statement::{MSG_AT, Statement};
++use quotient::statement::{MSG_AT, MSG_BYTES, Statement};
+ use quotient::transcript::{Proof, TranscriptError, halves_root, root_halves};
+ use quotient::v5z::verifier::{Claims, Commitments, Reduced, reduce, stream};
+ use quotient::v5z::{NAME, table_vars};
+@@ -221,12 +222,14 @@ pub fn input(statement: &Statement, proof: &Proof) -> Result<Vec<u8>, Transcript
+     Ok([&statement.resolved_claim()[..], &transcript(proof)?].concat())
+ }
+ 
+-/// The leanPCS proof frame's `data` of a statement and its proof, its statement `pcs` (the claims' `pcs_statement`):
+-/// `32 || 64 || piop || y || root || pcs || transcript`.
++/// The leanPCS proof frame's `data` of a statement and its proof, its statement `pcs` (the claims' `pcs_statement`),
++/// as the transaction carries it: `52 || 40 || piop || bytes(40) || pcs || transcript`. Its 40 zero message bytes
++/// select the signing hash, `statement.msg`, which EIP-8141's `resolve_claim` puts in their place before the PIOP
++/// runs.
+ pub fn frame(statement: &Statement, proof: &Proof, pcs: &[u8; 40]) -> Result<Vec<u8>, TranscriptError> {
+     Ok(evm_link::frame::proof_frame(
+         &statement.piop,
+-        &statement.msg(),
++        &[0; MSG_BYTES],
+         pcs,
+         &transcript(proof)?,
+     ))
+@@ -246,8 +249,7 @@ pub fn parse(input: &[u8]) -> (Statement, Proof) {
+     stream.extend((2..INPUTS).map(scalar));
+     let statement = Statement {
+         piop: input[2..MSG_AT].try_into().unwrap(),
+-        y: input[MSG_AT..MSG_AT + 32].try_into().unwrap(),
+-        root: input[MSG_AT + 32..MSG_AT + 64].try_into().unwrap(),
++        msg: input[MSG_AT..MSG_AT + MSG_BYTES].try_into().unwrap(),
+     };
+     (statement, Proof { stream })
+ }
+diff --git a/crates/membership/quotient/src/scalar.rs b/crates/membership/quotient/src/scalar.rs
+index 4f18da5..978f698 100644
+--- a/crates/membership/quotient/src/scalar.rs
++++ b/crates/membership/quotient/src/scalar.rs
+@@ -22,8 +22,8 @@ pub enum VerifyError {
+     Degenerate,
+     /// A circuit size the layouts do not support (`crate::v5z::supported`).
+     Shape,
+-    /// The proof frame's `piop_key` is not empty: the key's bytes after the address are not all zero (the EIP draft's
+-    /// empty `piop_key`, 12 zero bytes; `crate::statement::KEY_BYTES`).
++    /// Not returned with the patched layout, where the `piop_key` is the circuit's public value (the membership
++    /// example's verifier returned it for a nonempty `piop_key`).
+     Key,
+ }
+ 
+@@ -53,7 +53,7 @@ impl Scalar for F192 {
+ 
+ /// Where the verifier reads the statement and the proof, and draws its challenges.
+ pub trait Channel<S> {
+-    /// The statement's eight `K`-words ([`Statement::words`]): `y`'s four, then `root`'s.
++    /// The statement's eight `K`-words ([`Statement::words`]): the `piop_key`'s four, then four zeros.
+     fn statement(&mut self) -> [S; PUBLIC_WORDS];
+     /// A commitment's root, as the two scalars it rides the proof as.
+     fn next_root(&mut self) -> Result<[S; 2], TranscriptError>;
+diff --git a/crates/membership/quotient/src/statement.rs b/crates/membership/quotient/src/statement.rs
+index adbc04b..61f7904 100644
+--- a/crates/membership/quotient/src/statement.rs
++++ b/crates/membership/quotient/src/statement.rs
+@@ -18,62 +18,65 @@ pub fn pair(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
+     keccak256(&[*left, *right].concat())
+ }
+ 
+-/// The bytes of a proof frame's key: the PIOP contract's 20-byte address, then its `piop_key`, 12 zero bytes (none: the
+-/// EIP draft's `k = 32`). The one constant to change for another key length.
+-pub const KEY_BYTES: usize = 32;
++/// The bytes of a proof frame's key: the PIOP contract's 20-byte address, then its 32-byte `piop_key` (the EIP draft's
++/// `k = 52`), which is the circuit's public value. Patched (pq-stealth-scheme666, `leanpcs/deployable/`): the
++/// membership example's key was the address and 12 zero bytes (`k = 32`), its message `y || root`.
++pub const KEY_BYTES: usize = 52;
++
++/// The bytes of the message: the 40-byte signing hash, which the frame's 40 zero bytes select (EIP-8141's
++/// `resolve_claim`; the EIP draft's "How a proof signs its transaction").
++pub const MSG_BYTES: usize = 40;
+ 
+ /// Where the resolved claim's message starts: after `k`, `m` and the key.
+ pub const MSG_AT: usize = 2 + KEY_BYTES;
+ 
+-/// The bytes of a membership proof frame's resolved claim ([`Statement::resolved_claim`]).
+-pub const RESOLVED_CLAIM_BYTES: usize = MSG_AT + 64;
++/// Where the resolved claim's `piop_key` starts: after `k`, `m` and the address.
++pub const PIOP_KEY_AT: usize = 2 + 20;
+ 
+-/// Whether `key` is a PIOP contract's address with an empty `piop_key` (its bytes after the address all zero): the
+-/// only key the membership contract and verifier accept.
+-pub(crate) fn key_is_empty(key: &[u8; KEY_BYTES]) -> bool {
+-    key[20..].iter().all(|&b| b == 0)
+-}
++/// The bytes of a resolved claim ([`Statement::resolved_claim`]).
++pub const RESOLVED_CLAIM_BYTES: usize = MSG_AT + MSG_BYTES;
++
++/// The statement's words read from the `piop_key` ([`Statement::words`]); the other four are zero.
++pub const KEY_WORDS: usize = 4;
+ 
+-/// The key of the PIOP contract at `address`: the address, then zeros (an empty `piop_key`).
+-pub fn key_of(address: [u8; 20]) -> [u8; KEY_BYTES] {
++/// The key of the PIOP contract at `address` with `piop_key`.
++pub fn key_of(address: [u8; 20], piop_key: [u8; 32]) -> [u8; KEY_BYTES] {
+     let mut key = [0; KEY_BYTES];
+     key[..20].copy_from_slice(&address);
++    key[20..].copy_from_slice(&piop_key);
+     key
+ }
+ 
+-/// The public values: `y` and the Merkle root, and the PIOP contract the proof is for (the key of its leanPCS proof
+-/// frame, `docs/night/eipfaithful.md`), whose transcript absorbs the frame's resolved claim.
++/// The public values: the proof frame's key (the PIOP contract and its `piop_key`, the circuit's public value) and
++/// the transaction's signing hash, which the transcript absorbs in the resolved claim before any challenge.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Statement {
+-    pub y: [u8; 32],
+-    pub root: [u8; 32],
+-    /// The proof frame's key: the PIOP contract's address, then its `piop_key` (12 zero bytes: none; [`key_of`]).
++    /// The proof frame's key: the PIOP contract's address, then its `piop_key` ([`key_of`]).
+     pub piop: [u8; KEY_BYTES],
++    /// The resolved message: the transaction's 40-byte signing hash.
++    pub msg: [u8; MSG_BYTES],
+ }
+ 
+ impl Statement {
+-    /// The proof frame's message: `y || root`.
+-    pub fn msg(&self) -> [u8; 64] {
+-        let mut msg = [0; 64];
+-        msg[..32].copy_from_slice(&self.y);
+-        msg[32..].copy_from_slice(&self.root);
+-        msg
++    /// The key's `piop_key`, its last 32 bytes.
++    pub fn piop_key(&self) -> [u8; 32] {
++        self.piop[20..].try_into().unwrap()
+     }
+ 
+-    /// The proof frame's resolved claim (the EIP draft's `k || m || key || msg`): `32 || 64 || piop || y || root`.
++    /// The proof frame's resolved claim (the EIP draft's `k || m || key || msg`): `52 || 40 || piop || msg`.
+     pub fn resolved_claim(&self) -> [u8; RESOLVED_CLAIM_BYTES] {
+         let mut claim = [0; RESOLVED_CLAIM_BYTES];
+-        claim[..2].copy_from_slice(&[KEY_BYTES as u8, 64]);
++        claim[..2].copy_from_slice(&[KEY_BYTES as u8, MSG_BYTES as u8]);
+         claim[2..MSG_AT].copy_from_slice(&self.piop);
+-        claim[MSG_AT..].copy_from_slice(&self.msg());
++        claim[MSG_AT..].copy_from_slice(&self.msg);
+         claim
+     }
+ 
+-    /// `y` then `root`, each as its four [`words`]: the eight `K`-words the circuit packs its public bits into and
+-    /// the verifier pins (`quotient::v5z`).
++    /// The `piop_key`'s four [`words`], then four zero words: the eight `K`-words the circuit packs its public bits
++    /// into and the verifier pins (`quotient::v5z`). The signing hash is not among them: the transcript binds it.
+     pub fn words(&self) -> [F64; 8] {
+-        let ([a, b, c, d], [e, f, g, h]) = (words(&self.y), words(&self.root));
+-        [a, b, c, d, e, f, g, h]
++        let [a, b, c, d] = words(&self.piop_key());
++        [a, b, c, d, F64(0), F64(0), F64(0), F64(0)]
+     }
+ }
+ 
+@@ -86,14 +89,8 @@ pub struct Secret {
+ }
+ 
+ impl Secret {
+-    /// The statement this secret proves, by hashing natively, for no PIOP contract in particular (its `piop` zero:
+-    /// [`Self::statement_for`] names one).
+-    pub fn statement(&self) -> Statement {
+-        self.statement_for(key_of([0; 20]))
+-    }
+-
+-    /// The statement this secret proves, for the PIOP contract whose key is `piop` ([`key_of`] its address).
+-    pub fn statement_for(&self, piop: [u8; KEY_BYTES]) -> Statement {
++    /// The membership statement's public values, `y` and the Merkle root, by hashing natively.
++    pub fn public(&self) -> ([u8; 32], [u8; 32]) {
+         let leaf = pair(&self.x, &[LEAF_PAD; 32]);
+         let root = self.siblings.iter().enumerate().fold(leaf, |node, (i, sibling)| {
+             if (self.directions >> i) & 1 == 1 {
+@@ -102,11 +99,7 @@ impl Secret {
+                 pair(&node, sibling)
+             }
+         });
+-        Statement {
+-            y: pair(&self.x, &[Y_PAD; 32]),
+-            root,
+-            piop,
+-        }
++        (pair(&self.x, &[Y_PAD; 32]), root)
+     }
+ }
+ 
+diff --git a/crates/membership/quotient/src/v5z/verifier.rs b/crates/membership/quotient/src/v5z/verifier.rs
+index 82b39d0..398bbd5 100644
+--- a/crates/membership/quotient/src/v5z/verifier.rs
++++ b/crates/membership/quotient/src/v5z/verifier.rs
+@@ -38,8 +38,8 @@ use crate::statement::Statement;
+ use crate::transcript::{Proof, VerifierChain, halves_root};
+ 
+ /// The transcript's seed: [`NAME`], the index commitment (root and answer), then the proof frame's whole resolved
+-/// claim, `32 || 64 || piop || y || root` ([`Statement::resolved_claim`]: the EIP draft's PIOP absorbs it before any
+-/// challenge).
++/// claim, `52 || 40 || piop || msg` ([`Statement::resolved_claim`]: the EIP draft's PIOP absorbs it before any
++/// challenge). The signing hash `msg` is bound here, not by the circuit.
+ pub fn label(index: &Commitment, statement: &Statement) -> Vec<u8> {
+     [
+         NAME,
+@@ -256,9 +256,6 @@ pub fn verify(
+     if !supported(log_rows) {
+         return Err(VerifyError::Shape);
+     }
+-    if !crate::statement::key_is_empty(&statement.piop) {
+-        return Err(VerifyError::Key);
+-    }
+     let mut stream = Stream {
+         chain: VerifierChain::new(&label(index, statement), proof),
+         statement: *statement,
