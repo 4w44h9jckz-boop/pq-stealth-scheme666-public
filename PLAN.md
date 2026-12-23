@@ -1019,7 +1019,7 @@ amount can be spent" is zkWormhole:
 
 ## 15. First draft (v7.1)
 
-Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check; v7.5 `089f76b`, word-aligned inputs, `c22ab54`, the leanVM program, `c0944c5`, its Lean proof, and `8b74920`, docs; v7.6 `f4867d9`, the leanPCS claim, and `42c1340`, docs), end to end, unreviewed:
+Branch `claude/gifted-clarke-3010xr` (commits `c2781bb`, `1db0423`; v7.2 adds `1d1e885`, EIP-8288 cost; v7.3 `b911469`, `a3882bd`; v7.4 `0fc3b3b`, the Clean circuit, and `4d8d6b5`, the double-check; v7.5 `089f76b`, word-aligned inputs, `c22ab54`, the leanVM program, `c0944c5`, its Lean proof, and `8b74920`, docs; v7.6 `f4867d9`, the leanPCS claim, and `42c1340`, docs; v7.7 `34f347c`, docs on why the claim takes `ss`), end to end, unreviewed:
 
 | path | what it holds |
 |---|---|
