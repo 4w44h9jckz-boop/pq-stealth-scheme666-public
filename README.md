@@ -10,7 +10,8 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 > independent vectors, and notes on motivation and cost. Row Z's claim has a circuit with
 > machine-checked soundness and completeness (Lean, Clean), a leanVM program proved sound in
 > Lean against leanVM's own semantics, and a zero-knowledge proof on leanPCS checked by its EVM
-> contract, in the frame layout a deployment would use. Nothing is reviewed. The base layer it
+> contract, in the frame layout a deployment would use, its circuit's two hashes proved in Lean.
+> Nothing is reviewed. The base layer it
 > targets (EIP-8141 frame transactions and their set-key operation, EIP-8288 aggregation, the
 > leanPCS draft, ethresear.ch 26495 / 26490 / 26508) is a set of drafts. The plan lives on the
 > `PLAN` branch, which is never merged.
@@ -25,7 +26,7 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | needs from the protocol | an ECDSA cutoff that exempts never-seen keys | a claim verifier (none yet) |
 | existing ERC-8441 / ERC-5564 stealth EOAs | claimed in place | — |
 | claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | a 382-byte leanPCS proof frame that signs its transaction, 29,448 gas, zero knowledge (`leanpcs/deployable/`); a leanVM proof of 111,440–190,792 bytes, not zero knowledge (`leanvm/`) |
-| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`); a leanPCS circuit, tested on the vectors (`leanpcs/`) |
+| claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`); a leanPCS circuit, its two hashes proved in Lean on bits (`leanpcs/formal/`) |
 
 ## What is here
 
@@ -39,13 +40,14 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4), and that the bytecode leanVM's verifier commits to is the program proved |
 | `leanpcs/` | the Row Z claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, and leanPCS's PIOP contract checking it on revm, with gas; in leanPCS's membership layout, on leanPCS as it is |
 | `leanpcs/deployable/` | the same in the layout a deployment would use: the key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message. leanPCS takes only its membership layout, so this runs on leanPCS with a small patch (`leanpcs-52-byte-key.patch`) |
+| `leanpcs/formal/` | Lean, no Mathlib: the rows of the leanPCS circuit's two hashes compute `C` and `acct_commit`, over leanPCS's own Lean transcription of its builder (vendored); `lake exe rowz-rows` checks that they are the Rust's rows |
 | `crates/spending` | the prototype: wallet roots, Row M, Row Z, frame transactions as structure, a simulated chain |
 | `crates/core`, `ec`, `kem`, `per-payment` | unchanged copies of the ERC-8441 (schemeId 3) crates, used for the end-to-end migration test |
 | `vectors/spending/vectors.json` | Row M and Row Z vectors from `tools/gen_vectors.py`, which does not use `crates/` |
 | `vectors/section-*.json` | ERC-8441's vectors, shared unchanged |
 | `tools/cost_estimates.py` | authorisation-cost estimates with and without EIP-8288 aggregation; `--check` holds `docs/cost.md` to them |
 | `tools/check_shared.py` | checks the shared files against `tools/shared_with_scheme3.json` |
-| `tools/gen_lean_vectors.py` | writes `lean/RowZ/Vectors.lean` and `leanvm/formal/RowZVm/Vectors.lean` from the vectors; `--check` holds them current |
+| `tools/gen_lean_vectors.py` | writes `lean/RowZ/Vectors.lean`, `leanvm/formal/RowZVm/Vectors.lean` and `leanpcs/formal/RowZPcs/Vectors.lean` from the vectors; `--check` holds them current |
 | `tools/gen_leanvm_claim.py` | writes the claim program for leanVM's prover (`leanvm/src/program.rs`) and for the proof (`leanvm/formal/RowZVm/Program.lean`) from one table |
 
 ## Run it
@@ -90,6 +92,12 @@ cd leanpcs && cargo run --release
 
 ```bash
 cd leanpcs/deployable && ./vendor.sh && cargo run --release
+```
+
+The proof that the circuit's hashes compute the relation needs only Lean:
+
+```bash
+cd leanpcs/formal && lake build && lake exe rowz-rows
 ```
 
 `crates/spending/tests/end_to_end.rs` runs the whole flow:

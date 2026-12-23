@@ -25,6 +25,10 @@
 //! Last, the simulated chain of `crates/spending` runs with this proof behind its `ZkClaim` verifier ([`sim`]): a Row Z
 //! payment, its claim and a spend, and the claims that must be refused.
 //!
+//! The rows of the two hashes are the rows `leanpcs/formal` proves compute `C` and `acct_commit`: the run checks that
+//! they hash to `leanpcs/formal/rows.txt`, and `lake exe rowz-rows` checks the Lean's against the same file
+//! (`--write-rows` rewrites it).
+//!
 //! `./vendor.sh && cargo run --release` (from `leanpcs/deployable/`). Exits non-zero on any failed check.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -34,7 +38,7 @@ use std::time::Instant;
 use evm_link::frame::{COLD_ACCOUNT_ACCESS, proof_frame_gas};
 use evm_link::machine::Chain;
 use pcs_claim::lean_pcs::block_proves;
-use quotient::circuit::{Builder, Circuit, PUBLIC_WORDS, Src, WORD_BITS, public_words};
+use quotient::circuit::{Builder, Circuit, PUBLIC_ROWS, PUBLIC_WORDS, Src, WORD_BITS, public_words};
 use quotient::opening::Commitment;
 use quotient::statement::{KEY_BYTES, MSG_AT, MSG_BYTES, RESOLVED_CLAIM_BYTES, Statement, key_of};
 use quotient::transcript::Proof;
@@ -78,6 +82,47 @@ fn build(log_rows: usize) -> RowZ {
         acct,
         hash_rows,
     }
+}
+
+/// `leanpcs/formal/rows.txt`: the rows `leanpcs/formal`'s proof is about, which `lake exe rowz-rows` checks are its own.
+const ROWS_TXT: &str = include_str!("../../formal/rows.txt");
+const ROWS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../formal/rows.txt");
+
+/// A source as `leanpcs/formal/RowZPcs/Rows.lean` lays it out: a tag byte, then a row's number, little-endian.
+fn src_bytes(src: Src, out: &mut Vec<u8>) {
+    match src {
+        Src::Zero => out.push(0),
+        Src::One => out.push(1),
+        Src::Three => out.push(2),
+        Src::Row(r) => {
+            out.push(3);
+            out.extend_from_slice(&r.to_le_bytes());
+        }
+        Src::Free => out.push(4),
+    }
+}
+
+/// The rows before `finish` from [`PUBLIC_ROWS`] on, the inputs and the wires of `C` and `acct_commit`, as
+/// `RowZPcs.serialize` lays them out: their counts and Keccak-256, the lines of `rows.txt`.
+fn rows_txt(rz: &RowZ) -> String {
+    let mut bytes = Vec::new();
+    for row in &rz.circuit.rows[PUBLIC_ROWS..rz.hash_rows] {
+        for src in [row.x, row.y, row.c] {
+            src_bytes(src, &mut bytes);
+        }
+    }
+    for &r in &rz.circuit.inputs {
+        bytes.extend_from_slice(&r.to_le_bytes());
+    }
+    for &src in rz.c.iter().chain(&rz.acct) {
+        src_bytes(src, &mut bytes);
+    }
+    format!(
+        "rows {}\ninputs {}\nkeccak256 {}\n",
+        rz.hash_rows,
+        rz.circuit.inputs.len(),
+        hex::encode(keccak256(&bytes))
+    )
 }
 
 fn inputs(msk: &[u8; 32], ss: &[u8; 32]) -> Vec<bool> {
@@ -266,6 +311,11 @@ fn main() -> ExitCode {
 
     let t = Instant::now();
     let rz = build(LOG_ROWS);
+    if std::env::args().any(|a| a == "--write-rows") {
+        std::fs::write(ROWS_PATH, rows_txt(&rz)).expect("write leanpcs/formal/rows.txt");
+        println!("wrote {ROWS_PATH}");
+        return ExitCode::SUCCESS;
+    }
     assert!(supported(LOG_ROWS));
     let half = HalfCircuit::of(&rz.circuit);
     let index = Index::new(&half);
@@ -285,6 +335,12 @@ fn main() -> ExitCode {
     check(
         rz.circuit.used_rows > 1 << (LOG_ROWS - 1),
         "2^18 is the smallest size that holds the rows",
+        &mut failures,
+    );
+    check(
+        rows_txt(&rz) == ROWS_TXT,
+        "the rows of the two hashes are leanpcs/formal/rows.txt's, the rows the Lean proof is about \
+         (lake exe rowz-rows checks its own)",
         &mut failures,
     );
     // What `Index::new` asserts of the wiring, shown: v5z's pole condition, and the condition leanPCS's Lean

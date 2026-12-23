@@ -1,7 +1,7 @@
 # Row Z: the zero-knowledge claim
 
 **Status: design, with a verified circuit, a leanVM claim program proved sound, and a
-zero-knowledge claim on leanPCS.** `crates/spending/src/row_z.rs` holds the address form and
+zero-knowledge claim on leanPCS whose circuit's hashes are proved.** `crates/spending/src/row_z.rs` holds the address form and
 checks the relation in the clear (`relation_holds`). The simulated chain takes any claim proof
 (`ClaimProof`). Its default, `InsecureClearProof`, puts the witness in the clear; it reveals
 `msk` and exists only for tests. `leanpcs/deployable/` runs the same chain with a zero-knowledge
@@ -12,8 +12,10 @@ shows that every valid execution implies the claim (path 4, below). leanVM's pro
 knowledge. `leanpcs/` proves the claim in zero knowledge with leanPCS's prover and checks it
 with leanPCS's PIOP contract on revm (path 5, below). `leanpcs/deployable/` does it in the
 layout a deployment would use, where the proof signs its claim transaction: a 382-byte proof
-frame that pays 29,448 gas. leanPCS is a draft EIP and unreviewed code, and that layout needs a
-small patch to it, so the claim is not deployable yet.
+frame that pays 29,448 gas. `leanpcs/formal/` proves in Lean that the rows of that circuit's
+two hashes compute `acct_commit`, and checks that they are the Rust's rows. leanPCS is a draft
+EIP and unreviewed code, and that layout needs a small patch to it, so the claim is not
+deployable yet.
 
 ## Why it exists
 
@@ -120,7 +122,7 @@ same spec.
 | 2. Clean → Plonky3, wrapped in a STARK for the leanSTARK route | the verified circuit itself on chain, via EIP-8288 (its Rationale allows client-side wrapping) | a recursion layer; larger prover cost |
 | 3. contribute to Clean | a keccak256 sponge gadget, a binary-field / leanVM backend | the most work, shared with every Keccak user |
 | **4. leanVM's own Lean formalization (done, `leanvm/`)** | leanVM's `formal/` specifies its instruction set in Lean 4 (six instructions, `KECCAK` among them: one Keccak-f[1600]) and proves leanVM knowledge sound and complete, in the random-permutation model. A Row Z leanISA program could be proved, against that semantics, to imply `RowZ/Spec.lean`'s relation; leanVM's soundness theorem would then carry it to accepted proofs | no zero-knowledge statement there; a Lean toolchain of its own (v4.36.0, Clean's is v4.35.0), so the two Keccak specs meet only through shared vectors or a separate proof |
-| **5. leanPCS's zero-knowledge PIOP with Row Z's circuit (done, `leanpcs/`, `leanpcs/deployable/`)** | the claim proved in zero knowledge and checked by leanPCS's PIOP contract on revm, with its gas measured, in leanPCS's membership layout and in the layout a deployment would use | the circuit is tested on the vectors, not proved; leanPCS's own Lean proofs cover its membership circuit on its previous PCS; the deployable layout needs a patch to leanPCS |
+| **5. leanPCS's zero-knowledge PIOP with Row Z's circuit (done, `leanpcs/`, `leanpcs/deployable/`)** | the claim proved in zero knowledge and checked by leanPCS's PIOP contract on revm, with its gas measured, in leanPCS's membership layout and in the layout a deployment would use | the rows of the circuit's two hashes are proved to compute the relation on bits (`leanpcs/formal/`), the field-level step and the packing of the public word are not; leanPCS's own Lean proofs cover its membership circuit on its previous PCS; the deployable layout needs a patch to leanPCS |
 
 Path 4 turned up when leanVM's repository was read for this check, after path 1 had been
 chosen. It is now done (see "The claim program in leanVM" below), and it closes trust-base
@@ -373,6 +375,26 @@ claim, and refuses the claim with one bit flipped in its frame or in an opening;
 leaves the account as it was. The chain's signing hash is a 32-byte placeholder; it enters as
 EIP-8141's 40 bytes, zero-extended.
 
+**The circuit, proved (`leanpcs/formal/`).** leanPCS's Lean has its own transcription of its
+circuit builder (`Kc3Circuit`) and proofs that its Keccak gadget computes Keccak-f[1600] bit by
+bit, and Keccak-256 of a 64-byte block. `leanpcs/formal/` vendors those files and the
+Keccak-256 spec they rest on (leanerVM's, a transcription of the same `verifier.py` as the
+leanVM spec of path 4). Each vendored file says where it comes from and what changed: Mathlib's
+`interval_cases` is swapped for a small tactic of the same effect, so the project needs no
+Mathlib. On top:
+
+| file | what it holds |
+|---|---|
+| `RowZPcs/Keccak96.lean` | Keccak-256 of a 96-byte message, bit by bit (leanPCS proves the 64-byte case) |
+| `RowZPcs/Circuit.lean` | Row Z's rows, transcribed: `keccak256_96`, `hashes`, `build` before `finish` |
+| `RowZPcs/Gadget.lean` | `keccak256_96` computes Keccak-256 of its 768 input bits |
+| `RowZPcs/Build.lean` | `spec_build`: every valuation that satisfies the rows' gates, with a 32-byte `msk` and `ss` as its input bits, has the wires of `C` and `acct_commit` reading `keccak256(label ‖ msk)` and `keccak256(label ‖ C ‖ ss)`, bit by bit. `knowledge`: every satisfying valuation holds such an `msk` and `ss` |
+| `RowZPcs/Vectors.lean` | generated by `tools/gen_lean_vectors.py`: `C` and `acct_commit` of the four rows, by leanerVM's Keccak-256 in the kernel (`decide +kernel`) |
+| `RowZPcs/Rows.lean`, `RowsMain.lean`, `rows.txt` | the rows as bytes. `lake exe rowz-rows` hashes the Lean's rows, `leanpcs/deployable` hashes the Rust's, and both check the committed `rows.txt`: the same 226,514 rows and 512 inputs, one by one |
+
+The theorems rest on Lean's three standard axioms. `lake build` takes about four minutes on
+4 vCPUs.
+
 **Why not leanVM by recursion.** leanPCS also verifies leanVM proofs (π2), which would carry
 path 4's program as it is. That route is not zero knowledge: leanPCS's recursion spec says π2
 needs none, since π1 (leanVM's proof) has none. The private route is therefore a circuit of its
@@ -380,9 +402,13 @@ own, as here.
 
 **What is not proved (the trust base of path 5).**
 
-1. That the circuit computes the relation. It is leanPCS's Keccak gadget, wired here and
-   checked on the four rows, not proved. Paths 1 and 4 prove their own encodings of the
-   relation; neither covers this circuit.
+1. That the finished circuit computes the relation over the field. `leanpcs/formal/` proves
+   it for the rows of the two hashes, on bits, and checks those rows against the Rust's. It
+   does not prove the rest: that an assignment over GF(2^64) satisfying the gates is bits on
+   those rows (each input row reads itself three times, so `v = v²`), that the packing rows
+   spell `acct_commit` into the statement's first four words, and that the anchors and the
+   wiring σ make each cell read its source. leanPCS's Lean proves those steps for its
+   membership circuit (`Kc3Closed`, with Mathlib), stated for that circuit.
 2. leanPCS's protocol on its current PCS. Its Lean proofs cover its v5z/v5c protocol, for its
    membership circuit, on its previous PCS: knowledge soundness with no hypothesis, and zero
    knowledge over plain WHIR under one evaluated hypothesis (`WiringCheck5`). leanPCS states
@@ -423,15 +449,18 @@ Done:
   by its PIOP contract on revm, with gas measured (`leanpcs/`);
 - the same in the layout a deployment would use, a 52-byte key (`ROWZ_PIOP ‖ acct_commit`) and
   the signing hash as message, on leanPCS with a small patch (`leanpcs/deployable/`), and run
-  behind the simulated chain's `ZkClaim` verifier: pay, claim, spend.
+  behind the simulated chain's `ZkClaim` verifier: pay, claim, spend;
+- that the rows of the leanPCS circuit's two hashes compute the relation on bits, proved in
+  Lean over leanPCS's own transcription of its builder, with the rows checked against the
+  Rust's (`leanpcs/formal/`).
 
 Next:
 
 1. Offer the 52-byte-key layout to leanPCS's authors, with the patch as an example, so that
    the deployable form runs on leanPCS as it is.
-2. Prove that the leanPCS circuit computes the relation (path 5, trust-base item 1). Its
-   wiring meets `WiringCheck5`'s condition as leanPCS's Rust computes it. leanPCS's Lean
-   theorems would need restating for it, and the mismatch in path 5's trust-base item 2
-   settled.
+2. Prove the rest of `finish` for the leanPCS circuit (path 5, trust-base item 1): the
+   field-level step, the packing of `acct_commit` and the anchors. Its wiring meets
+   `WiringCheck5`'s condition as leanPCS's Rust computes it. leanPCS's Lean theorems would
+   need restating for it, and the mismatch in path 5's trust-base item 2 settled.
 3. Ask the leanPCS, 26495, 26508 and EIP-8288 authors about claims as protocol-level
    statements (phase 8).

@@ -1,0 +1,33 @@
+# Row Z's leanPCS circuit computes the relation (path 5): the proof is `RowZPcs/`, over leanPCS's own Lean
+# transcription of its circuit builder and leanerVM's Keccak-256, vendored in `vendor/` (each file says from
+# where and what changed). No Mathlib: the project imports only Lean's core. `lake exe rowz-rows` checks
+# that the rows the proof is about are the Rust's (`rows.txt`, written by `leanpcs/deployable`).
+name = "rowz-leanpcs"
+defaultTargets = ["RowZPcs"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "RowZPcs"
+globs = ["RowZPcs", "RowZPcs.+"]
+
+[[lean_lib]]
+name = "Statement"
+srcDir = "vendor"
+globs = ["Statement.Keccak", "Statement.Fast.Keccak"]
+
+[[lean_lib]]
+name = "Circuit"
+srcDir = "vendor"
+globs = ["Circuit.+"]
+
+[[lean_lib]]
+name = "Kc3Circuit"
+srcDir = "vendor"
+globs = ["Kc3Circuit.+"]
+
+[[lean_exe]]
+name = "rowz-rows"
+root = "RowZPcs.RowsMain"
