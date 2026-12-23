@@ -4,7 +4,7 @@
 > It is the working plan for the repository: why the work exists, decisions, open questions
 > and phases. Code, spec and vectors land on feature branches off `main`.
 
-## TL;DR (v7.6)
+## TL;DR (v7.7)
 
 **What.** Make stealth-address *spending* post-quantum on a hash-based Ethereum, keeping SAP as
 a public good that is straightforward to use (D29). Two rows of the agile-suites profile's
@@ -31,6 +31,11 @@ a public good that is straightforward to use (D29). Two rows of the agile-suites
 | Row Z claim on leanPCS (path 5) | **done in v7.6**: Row Z's two hashes as a circuit (2^18 rows) on leanPCS's zero-knowledge prover and its PIOP contract, run on revm. On the four rows: prover 0.46–0.53 s, verifier 24–27 ms, a 386-byte proof frame, 11,007 gas of PIOP execution, 29,704 gas paid; refusals checked; CI-run. Circuit tested, not proved (§6.2, D38) |
 | gas on a real chain, protocol asks, census | not started (phases 5, 8, 1) |
 
+**Settled in v7.7.** Row Z's claim takes the sender's `ss` as a hidden witness, and it stays
+that way. With hash-based keys nothing folds `ss` into the key, the way elliptic-curve stealth
+addresses do with `spending_sk + H(ss)`, and `ss` gives the sender no power to spend (D39). A
+stealth wormhole for ETH is recorded as an idea, not a row (§6.5, Q-B).
+
 **Next.** The deployable leanPCS form: `ROWZ_PIOP ‖ acct_commit` as the frame's key and the
 signing hash as its message, which needs leanPCS to accept that layout (§6.2). Prove that the
 leanPCS circuit computes the relation. Gas on a frame-transaction devnet (phase 5). The
@@ -43,34 +48,41 @@ written (phase 8 ask d).
 
 ---
 
-Status: **DRAFT v7.6 (2026-12-22).** v7.6 records path 5: Row Z's claim on leanPCS, whose
+Status: **DRAFT v7.7 (2026-12-23).** v7.7 records a design discussion and no new code. The
+claim's witness includes `ss`, which the sender also knows. §6.2 now says why that cannot be
+avoided with hash-based keys, and lists what was tried: a tweak in place of `ss`, account keys
+indexed by address, a proof made at scan time, a cold signer with a hot prover, and
+recursion. Only the cold signer is kept, as an option for hardware wallets (D39). §6.5 records
+a stealth wormhole for ETH, in EIP-7503's shape, as an idea (Q-B).
+
+v7.6 recorded path 5: Row Z's claim on leanPCS, whose
 `zk-with-basic-WHIR` branch gets zero knowledge over plain WHIR from masked tables and random
 padding rows. Row Z's relation is leanPCS's membership example without the Merkle tree, so its
 prover and contract run on Row Z's circuit unchanged. The claim is proved in zero knowledge and
 checked on revm, and its gas is measured (D38, §6.2, §11.1). leanVM by recursion is not a
 private route (π2 is not zero knowledge).
 
-v7.5: v7.5 records path 4 of Q-C: the Row Z claim as a
+v7.5 recorded path 4 of Q-C: the Row Z claim as a
 leanVM program, proved and verified with leanVM's prover and proved sound in Lean against
 leanVM's own formal semantics (D37). Row Z's hash inputs become word-aligned (D36). The proof
 is measured (§6.2, §11.1) and is not zero knowledge.
 
-v7.4: v7.4 records the Row Z circuit in Clean (path 1 of Q-C,
+v7.4 recorded the Row Z circuit in Clean (path 1 of Q-C,
 D32) and a double-check of every external figure against its primary source (D33–D35). It
 adds Q-Z (Row Z's address form) and path 4 of Q-C (leanVM's own Lean formalization).
 
-v7.3: v7.3 settles the motivation: **SAP is kept as an Ethereum
+v7.3 settled the motivation: **SAP is kept as an Ethereum
 public good that is straightforward to use** (D29), which answers Q-U without waiting on usage
 numbers. It sets Row Z's route: a leanVM proof aggregated under EIP-8288, as a leanSTARK
 dependency, with leanPCS as the alternative (D30). Row Z's hashes become keccak256 (D31), and a
 candidate for writing the circuit is recorded (§6.2).
 
-v7.2: v7.2 accounts for EIP-8288 aggregation in cost (§11.1):
+v7.2 accounted for EIP-8288 aggregation in cost (§11.1):
 post-quantum authorisation becomes cheap for SAP **and for pools**, which removes most of
 SAP's gas advantage (§3.3 item 6, D27). It makes Row Z affordable if leanSTARK dependencies
 are enabled, but does not hide Row Z claims (D28). Phase 8 gains two asks.
 
-v7.1: v7.1 records the first end-to-end draft on
+v7.1 recorded the first end-to-end draft on
 `claude/gifted-clarke-3010xr` (§15) and one finding it surfaced: **after a CRQC, a delegated
 scanner can spend unclaimed Row M accounts** (§6.1, D23). Phase status is in §12; new open
 question Q-D, new decisions D23–D26.
@@ -504,6 +516,32 @@ and no cutoff exemption is needed.
   leanPCS, a 386-byte frame in zero knowledge, 29,704 gas; the openings (~1.2 MB) stay off
   chain.
 
+**The sender's secret in the claim (v7.7, D39).** The claim's witness is `msk` and `ss`, and
+the sender knows `ss`. With hash-based keys that cannot be avoided. The sender builds the
+address alone, from the public `C` and its own randomness. To keep `C` hidden, the address must
+depend on a value that only the sender and the recipient know, which is `ss`. The recipient's
+viewing key recovers it by decapsulating, so nothing has to be handed over. The claim must
+then show that the address was built from the recipient's `C`, and with hashes alone the proof
+can only do that by recomputing the address from `C` and `ss`. Elliptic-curve stealth
+addresses have the same dependency, folded into the key by addition:
+`stealth_sk = spending_sk + H(ss)`. Only a key scheme with algebraic structure folds it in:
+elliptic curves, lattice key blinding (Row S, research), or a GPV-style lattice trapdoor with
+which the recipient samples a key for the new public value.
+
+`ss` gives no power to spend. It yields `C` and `acct_commit`, never `msk`. The proof hides it
+from everyone else, and the claim tells the sender nothing it did not know when it paid.
+
+What was considered to get around it:
+
+| option | what it changes | verdict |
+|---|---|---|
+| an account tweak `t = keccak256(label ‖ ss)` in place of `ss` | the spending side cannot compute the view tag or the profile's `H(ss)` | dropped: the view tag is public, Row M's spending side holds `stealth_sk` until the claim anyway, and nothing else is derived from `ss`. The sender still knows `t` |
+| the account key from `pq_master` and the address, not `ss` | later spends need nothing derived from the payment | rejected: a leaked `pq_master` alone would open every claimed account, by trying it against each account that has a key installed. With `ss`, the attacker also needs the viewing side |
+| the proof made at scan time, binding `(acct_commit, pq_pk)`, with the proof-of-possession signature binding the transaction | the device that sends the claim needs neither `msk` nor `ss` | not adopted: the wallet keeps its address list anyway (a cache, rebuilt by rescanning), so dropping `ss` early buys nothing, and the prover still holds `msk` and the viewing key together. It would fit leanPCS's current layout (`acct_commit` and a digest) |
+| a cold signer and a hot prover: the device with `msk` signs `claim_digest` under a hash-based key whose public key is `C` (XMSS-style); the prover, holding `ss`, proves in zero knowledge that the signature verifies under some `C` with `acct_commit = H(C ‖ ss)` | `msk` never meets `ss`; a hardware wallet can approve claims it cannot prove; a compromised prover cannot claim | **kept as an option** for hardware wallets. It costs a signature check inside the circuit: a few hundred Keccak-f instead of two, so about 2^25–2^26 rows against 2^18 (at about 114k rows per Keccak-f, as in Row Z's leanPCS circuit and leanPCS's membership example) and a prover time of roughly 20 s to 2 min (estimate, scaled from 0.5 s at 2^18 here and leanPCS's 2.4 s at 2^22). `C` becomes a signature key, and the cold device tracks which one-time keys it has used |
+| the same split by recursion (PCD): the `msk` device proves "`C = H(msk)`, and I endorse this `claim_digest`", and the prover checks that proof inside its own | as above | not preferred: the inner proof does a signature's job at a higher cost inside the circuit, a hardware wallet cannot run a STARK prover, and leanPCS's recursion example is not zero knowledge |
+| aggregation (PCD) | a builder folds many users' claims into one proof per block, with no secrets | EIP-8288's job; it lowers cost and changes nothing about `ss`. A wallet must not fold its own claims together (wallet rule 5) |
+
 ### 6.3 Row S — Spirit (research only)
 
 Demoted in v7 (D19). Spirit's long-term target was Track D signatures on an ML-DSA protocol
@@ -516,6 +554,55 @@ t1_ot)[12:]`.
 ### 6.4 Fallback — CREATE2 contract account
 
 The v1–v3 design. Built only if native PQ accounts slip (Q-P).
+
+### 6.5 Idea — a stealth wormhole for ETH (v7.7, Q-B)
+
+Not a row. It answers another question: what if the stealth address is never spent from at
+all, and the recipient spends only its amount?
+
+EIP-7503 ("zero-knowledge wormholes"; Stagnant, created 2023-08-14; read 2026-12-23) sends ETH
+to an address nobody can sign for, and later withdraws the amount to any address with a
+zero-knowledge proof:
+
+- the burn address is `sha256(0xfe ‖ secret)[12:]`. Someone who finds a burn address equal to
+  an address they already control could withdraw and also spend normally. That search takes
+  about 2^80 hashes; the EIP requires 24 bits of proof of work on the secret, which it says
+  raises it to 2^92, and caps each deposit at 32 ETH;
+- the proof shows a transfer log to the burn address under a recent beacon block root, through
+  a SHA256 Merkle branch. Logs for ETH transfers come from EIP-7708;
+- the nullifier is `sha256(0x01 ‖ secret)`. A partial withdrawal leaves a hidden change note;
+- a new transaction type mints the ETH, so it needs a fork, and it covers ETH only. Its
+  security section is one sentence: a faulty implementation can mint unlimited ETH.
+
+In 7503 the person who makes the address is the one who withdraws. In SAP the sender makes the
+address and must not be able to withdraw, so the secret splits:
+
+- the address comes from `acct_commit = H(C ‖ ss)` as in Row Z, e.g. `H(0xfe ‖ acct_commit)[12:]`,
+  and the payment is a plain ETH transfer from any wallet;
+- the withdrawal proves knowledge of `msk` and `ss`, and a transfer log to that address;
+- the nullifier includes `msk`, e.g. `H(label ‖ msk ‖ acct_commit)`, so the sender cannot spot
+  the withdrawal;
+- the proof of work falls on the sender, because an attacker searching for collisions varies the
+  per-payment part. The sender grinds a nonce into the address until it meets the target (about
+  2^24 hashes) and puts the nonce in the announcement.
+
+What it would remove: the claim transaction, the per-account key, the special address form
+(Q-Z), and the gap between a stealth account and an ordinary leanSPHINCS account, since the
+funds land in the recipient's own account. The withdrawal is not tied to the payment address,
+while a Row Z claim names the account it claims. The withdrawal proof is a Merkle opening plus
+hash preimages, the shape of leanPCS's membership example.
+
+What it would cost:
+
+- a fork that mints ETH, from a stagnant EIP;
+- ETH only. The protocol cannot mint tokens, and "any asset" is SAP's edge in §3.5;
+- the 160-bit address bound above;
+- privacy that is weaker than it looks. Amounts are public at both ends (change notes help),
+  and announcements mark which deposits are stealth payments. Those never move, so they stand
+  out among a withdrawal's possible sources;
+- nullifiers kept forever, one per payment;
+- `ss` is still a witness (D39);
+- no measured cost: EIP-7503 proves against SHA256 roots, and leanPCS has Keccak gadgets only.
 
 ## 7. Indistinguishability: which crowd a stealth account hides in
 
@@ -697,7 +784,7 @@ met, ○ not started.
 
 Spirit (Row S) has no phase; the reference repo keeps its implementation for study.
 
-## 13. Open questions (v7.6)
+## 13. Open questions (v7.7)
 
 Q-C. **Clean for the Row Z circuit (new in v7.3)?** *v7.4: path 1 done (D32). v7.5: path 4
      done (D37): the leanVM program is proved against leanVM's own semantics, so the prover
@@ -712,6 +799,10 @@ Q-Z. **Row Z's address form (new in v7.4).** 26508's `keccak256(0x50 ‖ verifie
      (a proposal) or EIP-8141's `CREATE2` born-keyed account (in the draft; first transaction
      outside the public mempool)? Both commit to `acct_commit` and the verifier. Default: keep
      the 26508 form in the vectors, specify both, and follow whichever the fork adopts.
+
+Q-B. **A stealth wormhole for ETH (new in v7.7)?** §6.5. It needs EIP-7503 or a successor to
+     ship, and covers ETH only. Default: record it, build nothing, and look again if a wormhole
+     EIP moves.
 
 Q-D. **Delegated scanning after a CRQC (new in v7.1).** D23 makes the wallet stop delegating
      Row M scanning once a CRQC is feared. Is that workable for wallets whose users rely on a
@@ -911,6 +1002,20 @@ about the privacy protocol"):
   knowledge. The leanVM program stays as the proved reference and as the leanSTARK route's
   claim. The target frame layout (`ROWZ_PIOP ‖ acct_commit` as key, the signing hash as
   message) needs leanPCS's statement and contract to take a 52-byte key and a 40-byte message.
+
+Round 12 (2026-12-23). The repo owner asked whether spending can do without the sender's
+secret, which the claim needs as an intermediate witness; whether PCD could aggregate the
+secrets and forget them; whether some address derivation lets the recipient's trapdoor spend
+without the sender's secret; and whether "a payment that is not spendable itself, but whose
+amount can be spent" is zkWormhole:
+
+- **D39 — Row Z's claim keeps `ss` as a witness.** With hash-based keys the claim must recompute
+  the address from `C` and `ss`; only algebraic key schemes fold `ss` into the key (§6.2). An
+  account tweak in place of `ss` was started and dropped on the repo owner's call, before any
+  commit, because it hid only values that are public or already held. The account key stays
+  derived from `pq_master` and `ss` (spec §3.3). The cold signer with a hot prover is the one
+  variant kept, as an option for hardware wallets. The stealth wormhole is recorded as an idea
+  (§6.5, Q-B).
 
 ## 15. First draft (v7.1)
 
