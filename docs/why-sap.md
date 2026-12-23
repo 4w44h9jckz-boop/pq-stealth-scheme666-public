@@ -31,8 +31,8 @@ What "straightforward to use" leaves out:
 
 **Gas is not part of the case.** Under EIP-8288 and leanPCS, post-quantum signatures and
 zero-knowledge proofs both cost tens of thousands of gas (`cost.md`). A Row Z claim and a
-pool's Merkle-membership proof cost the same on leanPCS: 29,704 gas each. Sections 1 and 2
-compare SAP with pools and count its usage, to inform the design.
+pool's Merkle-membership proof cost about the same on leanPCS: 29,448 and 29,704 gas.
+Sections 1 and 2 compare SAP with pools and count its usage, to inform the design.
 
 ## 1. Why SAP at all
 

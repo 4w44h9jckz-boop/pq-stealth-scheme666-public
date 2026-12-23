@@ -50,8 +50,12 @@ This repository's measurements:
   within 3 kB at rate 1/2). It is not zero knowledge, and no EVM verifier for it exists, so the
   in-the-clear figure is its bytes at FLOOR alone.
 - leanpcs/ proves the Row Z claim with leanPCS's zero-knowledge prover and runs its PIOP
-  contract on revm (`cargo run --release`): a proof frame of 386 bytes, PIOP execution 11,007
-  gas, standard 24,411-24,423, floor 29,704, which binds.
+  contract on revm (`cargo run --release`), in the membership example's layout: a proof frame
+  of 386 bytes, PIOP execution 11,007 gas, standard 24,411-24,423, floor 29,704, which binds.
+- leanpcs/deployable/ does the same in the deployable layout (a 52-byte key ROWZ_PIOP ||
+  acct_commit, the 40-byte signing hash as message), on leanPCS patched (`./vendor.sh &&
+  cargo run --release`): a proof frame of 382 bytes, PIOP execution 10,777 gas, standard
+  23,781-23,793, floor 29,448, which binds. The table uses this figure.
 """
 
 from __future__ import annotations
@@ -74,7 +78,7 @@ SIG_VERIFY = 23_500             # EIP-8141 LEANSPHINCS_VERIFIER
 SIG_BYTES = 6_772               # EIP-8141 leanSPHINCS signature
 
 # leanPCS proof frames (PCS_GAS = 5,000 included; the floor binds for both).
-LEANPCS_ROW_Z_FRAME = 29_704    # measured, leanpcs/: 64 * 386 + 5,000
+LEANPCS_ROW_Z_FRAME = 29_448    # measured, leanpcs/deployable/: 64 * 382 + 5,000
 LEANPCS_POOL_FRAME = 29_704     # leanPCS's measurement of its membership example
 
 STARK_BYTES = (128 * 1024, 512 * 1024)
@@ -124,7 +128,7 @@ def rows():
         ("Row Z claim, the measured leanVM proof (`leanvm/`, not zero knowledge) + leanSPHINCS proof of possession",
          f"≥ {fmt(add(leanvm_claim_calldata(), clear))} (calldata only; no EVM verifier exists)",
          fmt(add(sdep, dep))),
-        ("Row Z claim via leanPCS, measured (`leanpcs/`, zero knowledge) + leanSPHINCS proof of possession",
+        ("Row Z claim via leanPCS, measured (`leanpcs/deployable/`, zero knowledge) + leanSPHINCS proof of possession",
          "— (leanPCS exists only with EIP-8288)",
          fmt(add((LEANPCS_ROW_Z_FRAME, LEANPCS_ROW_Z_FRAME), dep))),
         ("a pool's post-quantum proof (one STARK), proof part only",

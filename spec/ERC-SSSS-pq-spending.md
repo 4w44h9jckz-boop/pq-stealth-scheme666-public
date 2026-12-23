@@ -85,7 +85,7 @@ interpreted as described in RFC 2119 and RFC 8174.
 | A3 | The install takes a proof of possession by the new key over the same signature hash. | EIP-8141 set-key, step 3 (the transaction must prove the new key); its Example 1d is this ERC's claim transaction |
 | A4 | **After any cutoff of ECDSA, A2 stays available to an account whose key has never been seen**: nonce 0, no code, no installed key. | **Not yet proposed.** Required for Row M after a cutoff; see Security Considerations. |
 | A5 | (Row Z) A codeless account's address is `keccak256(0x50 ‖ verifier ‖ pk)[12:]`, and its first transaction reveals `pk` and is checked by `verifier`. | 26508, a proposal. **[open: Q-Z]** EIP-8141 (Draft, 2026-12-22) has no such address. It derives a keyed account born without ECDSA by `CREATE2` through the EIP-7997 factory, from an initcode that stores `verifier ‖ len(pk) ‖ pk`, and that account's first transaction is not eligible for the public mempool. |
-| A6 | (Row Z) A verifier `ZK_CLAIM_VERIFIER` checks Section 4.3's statement. | **[open: Q-X]** Target: a leanPCS proof frame (draft EIP, `LEANPCS_SCHEME`; prototyped in `leanpcs/`), or an EIP-8288 leanSTARK dependency (`LEANSTARK_SCHEME`, reserved in its draft) |
+| A6 | (Row Z) A verifier `ZK_CLAIM_VERIFIER` checks Section 4.3's statement. | **[open: Q-X]** Target: a leanPCS proof frame (draft EIP, `LEANPCS_SCHEME`; measured in `leanpcs/deployable/`), or an EIP-8288 leanSTARK dependency (`LEANSTARK_SCHEME`, reserved in its draft) |
 
 A wallet MUST NOT pay or claim under a row whose assumptions the chain does not meet.
 
@@ -235,9 +235,12 @@ Keccak natively, so this row's hashes are keccak256.
   whose openings EIP-8288 aggregates. The intended form is the draft's proof that signs its
   transaction: `key = ROWZ_PIOP ‖ acct_commit`, a 40-byte zero message that resolves to the
   signing hash, and `acct_commit` as the only public value. The signing hash binds `pq_pk`, so
-  `claim_digest` is not needed. `leanpcs/` proves the claim in zero knowledge with leanPCS's
-  prover and checks it with its contract, in the layout leanPCS supports today: `acct_commit`
-  and `claim_digest` as the message (`docs/row-z.md`, path 5).
+  `claim_digest` is not needed. The account checks `HASCLAIM(LEANPCS_VERIFIER, p, 94)` on
+  `0x34 ‖ 0x28 ‖ ROWZ_PIOP ‖ acct_commit ‖ signing hash`. `leanpcs/deployable/` proves the
+  claim in this form, in zero knowledge, and checks it with its contract: a 382-byte frame,
+  29,448 gas. leanPCS's code takes only its membership layout today, so that runs on leanPCS
+  with a small patch; `leanpcs/` runs leanPCS unpatched with `acct_commit` and `claim_digest`
+  as the message (`docs/row-z.md`, path 5).
 - **EIP-8288 leanSTARK.** The claim becomes a dependency triple
   `(LEANSTARK_SCHEME, pub_input_hash = claim_digest, vk_hash)`. `LEANSTARK_SCHEME` is reserved
   in the draft until `get_deps_hash` is defined for it, and leanVM's proofs are not zero
@@ -368,7 +371,7 @@ frame signature hash, and the verifier ids (both placeholders).
 | 4.3 statement and binding | vectors (`claim_public_digest`); `row_z_claims_resist_outsiders_and_front_running` |
 | 4.3 statement as a circuit | `lean/RowZ/Circuit.lean`: a Clean circuit with soundness and completeness proved in Lean; `lean/RowZ/Vectors.lean` and `Bridge.lean` check it against the vectors |
 | 4.3 statement as a leanVM program | `leanvm/`: the claim program, run, proved and verified with leanVM's prover on the four rows, and refused on a wrong witness or public input; `leanvm/formal`: every valid execution of it implies the statement with `claim_digest` (`RowZVm.sound`, Lean, against leanVM's formal semantics); `RowZVm/Vectors.lean` checks the rows with leanVM's own Keccak-256 |
-| 4.3 statement on leanPCS | `leanpcs/`: the two hashes as a circuit, proved in zero knowledge with leanPCS's prover and checked by its PIOP contract on revm on the four rows; refused for another `acct_commit`, another `claim_digest`, another PIOP key, a flipped bit, another proof's openings, a wrong `msk` or `ss` |
+| 4.3 statement on leanPCS | `leanpcs/`: the two hashes as a circuit, proved in zero knowledge with leanPCS's prover and checked by its PIOP contract on revm on the four rows; refused for another `acct_commit`, another `claim_digest`, another PIOP key, a flipped bit, another proof's openings, a wrong `msk` or `ss`. `leanpcs/deployable/`: the same in the intended form (key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message, the account's 94 `HASCLAIM` bytes), on leanPCS with a patch; refused for another transaction's signing hash and with the message left unresolved |
 | 5, 6, 7 | wallet guidance; no test yet |
 
 ## Reference Implementation
@@ -435,10 +438,11 @@ stays private. It is a spending secret and gets the same care as `spending_sk`.
 ### Row Z
 
 Row Z's security rests on the proof system's soundness and zero knowledge, and on the binding
-of `sighash` and `pq_pk` as public inputs. Without the binding, a front-runner could replay a
-proof to install its own key. The statement has a Clean circuit proved sound and complete, a
-leanVM program proved sound against leanVM's semantics, and a zero-knowledge leanPCS prototype
-(`docs/row-z.md` lists what each does not cover). Until leanPCS or EIP-8288 ships and the claim
+of `sighash` and `pq_pk`: as public inputs, or through the signing hash in leanPCS's form.
+Without the binding, a front-runner could replay a proof to install its own key. The statement
+has a Clean circuit proved sound and complete, a leanVM program proved sound against leanVM's
+semantics, and a zero-knowledge proof on leanPCS in the intended frame form (`docs/row-z.md`
+lists what each does not cover). Until leanPCS or EIP-8288 ships and the claim
 is reviewed, Row Z is a design, not a scheme.
 
 ### Placeholders

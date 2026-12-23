@@ -47,7 +47,7 @@ the base cost, the key install, transfers and pool state.
 | Row M sweep or later spend (one leanSPHINCS signature) | 325,056–348,556 | 6,000–39,144 |
 | Row Z claim (claim STARK + leanSPHINCS proof of possession) | ≥ 8,713,664–33,902,988 (calldata only for the STARK; its verification is 'many millions') | 36,000–105,288 |
 | Row Z claim, the measured leanVM proof (`leanvm/`, not zero knowledge) + leanSPHINCS proof of possession | ≥ 7,457,216–12,559,244 (calldata only; no EVM verifier exists) | 36,000–105,288 |
-| Row Z claim via leanPCS, measured (`leanpcs/`, zero knowledge) + leanSPHINCS proof of possession | — (leanPCS exists only with EIP-8288) | 35,704–68,848 |
+| Row Z claim via leanPCS, measured (`leanpcs/deployable/`, zero knowledge) + leanSPHINCS proof of possession | — (leanPCS exists only with EIP-8288) | 35,448–68,592 |
 | a pool's post-quantum proof (one STARK), proof part only | ≥ 8,388,608–33,554,432 (calldata only; verification 'many millions') | 30,000–66,144 |
 | a pool's post-quantum proof via leanPCS (leanPCS's Merkle membership, measured there), proof part only | — (leanPCS exists only with EIP-8288) | 29,704 |
 
@@ -65,11 +65,14 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
   EIP-8141 verifies leanSPHINCS natively (23,500 gas), which already fits the public mempool's
   100,000-gas validation budget. Row M's claim and sweep become ordinary-priced transactions.
 - **Row Z becomes affordable, through leanPCS (measured) or leanSTARK dependencies.**
-  - *leanPCS* (`leanpcs/`, `row-z.md`): the claim is one proof frame of 386 bytes, checked by
-    a PIOP contract in 11,007 gas of execution, and its PCS openings are aggregated under
-    EIP-8288. The frame pays the calldata floor, 29,704 gas with the zk-with-basic-WHIR
-    draft's `PCS_GAS` of 5,000. With the proof of possession, the claim costs ~36k–69k. The
-    proof is zero knowledge. The draft on leanPCS's main branch charges
+  - *leanPCS* (`leanpcs/deployable/`, `row-z.md`): the claim is one proof frame of 382
+    bytes, its key `ROWZ_PIOP ‖ acct_commit` and its message the transaction's signing hash.
+    A PIOP contract checks it in 10,777 gas of execution, and its PCS openings are aggregated
+    under EIP-8288. The frame pays the calldata floor, 29,448 gas with the zk-with-basic-WHIR
+    draft's `PCS_GAS` of 5,000. With the proof of possession, the claim costs ~35k–69k. The
+    proof is zero knowledge. This form runs on leanPCS with a small patch, since leanPCS's
+    code takes only its membership example's layout; in that layout (`leanpcs/`, unpatched)
+    the frame is 386 bytes and 29,704 gas. The draft on leanPCS's main branch charges
     `PCS_STATEMENT_GAS = 60,000` instead, which adds 55,000.
   - *leanSTARK dependencies* are reserved in EIP-8288's draft: a frame that uses one is
     invalid. If enabled, a claim moves from millions of gas standing alone to ~36k–105k. The
@@ -80,9 +83,9 @@ charge 30,000 twice, so its range spans one charge and two. Phase 8 asks the aut
 - **The pools' unknown post-quantum proof cost gets a number too.** Under the same reading, a
   pool's STARK costs ~30k–66k for the proof part, and its state updates are unchanged.
   leanPCS measures its own zero-knowledge Merkle membership (depth 32, the core of a pool
-  withdrawal) at 29,704 gas: the same frame size, so the same gas, as a Row Z claim. Under
-  leanPCS the two differ in prover work (34 Keccak permutations against 2) and in what a
-  pool needs besides the proof, not in gas.
+  withdrawal) at 29,704 gas, 256 more than a Row Z claim because its frame is 4 bytes longer.
+  Under leanPCS the two differ in prover work (34 Keccak permutations against 2) and in what
+  a pool needs besides the proof, hardly in gas.
   **That removes most of SAP's gas advantage over post-quantum pools** (`why-sap.md` §1.3, item
   6). What is left of SAP's case is what is not gas: no shared pool, operator, setup, fee or
   admin role, and per-account risk. SAP still needs fewer post-quantum pieces, but under

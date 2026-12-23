@@ -10,9 +10,10 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 > independent vectors, and notes on motivation and cost. Row Z's claim has a circuit with
 > machine-checked soundness and completeness (Lean, Clean), a leanVM program proved sound in
 > Lean against leanVM's own semantics, and a zero-knowledge proof on leanPCS checked by its EVM
-> contract. Nothing is reviewed. The base layer it targets (EIP-8141 frame transactions and
-> their set-key operation, EIP-8288 aggregation, the leanPCS draft, ethresear.ch 26495 / 26490
-> / 26508) is a set of drafts. The plan lives on the `PLAN` branch, which is never merged.
+> contract, in the frame layout a deployment would use. Nothing is reviewed. The base layer it
+> targets (EIP-8141 frame transactions and their set-key operation, EIP-8288 aggregation, the
+> leanPCS draft, ethresear.ch 26495 / 26490 / 26508) is a set of drafts. The plan lives on the
+> `PLAN` branch, which is never merged.
 
 | | Row M (`spend_id 0x03`, proposed) | Row Z (`0xf4`, experimental) |
 |---|---|---|
@@ -23,7 +24,7 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | funds depend on the KEM | until the claim | no |
 | needs from the protocol | an ECDSA cutoff that exempts never-seen keys | a claim verifier (none yet) |
 | existing ERC-8441 / ERC-5564 stealth EOAs | claimed in place | — |
-| claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | a 386-byte leanPCS proof frame, 29,704 gas, zero knowledge (`leanpcs/`); a leanVM proof of 111,440–190,792 bytes, not zero knowledge (`leanvm/`) |
+| claim proof bytes (measured here) | 7,953 (stand-in: ECDSA 65 + SLH-DSA-128s pk 32 + sig 7,856) | a 382-byte leanPCS proof frame that signs its transaction, 29,448 gas, zero knowledge (`leanpcs/deployable/`); a leanVM proof of 111,440–190,792 bytes, not zero knowledge (`leanvm/`) |
 | claim relation | — | a Clean circuit, proved sound and complete in Lean (`lean/`); a leanVM program, proved sound against leanVM's formal semantics (`leanvm/`); a leanPCS circuit, tested on the vectors (`leanpcs/`) |
 
 ## What is here
@@ -33,10 +34,11 @@ hash-based (leanSPHINCS, Hegota's native accounts).
 | `spec/ERC-SSSS-pq-spending.md` | the ERC draft: rows for the agile-suites profile's `spend_id` table, wallet rules, migration, rotation and recovery, security |
 | `docs/why-sap.md` | why a stealth address protocol at all, and how it compares with Railgun and Privacy Pools v2 |
 | `docs/cost.md` | the same flows costed across designs, each figure sourced |
-| `docs/row-z.md` | the zero-knowledge claim: statement, proof routes, what the Lean circuit, the leanVM program and the leanPCS prototype prove and what they do not |
+| `docs/row-z.md` | the zero-knowledge claim: statement, proof routes, what the Lean circuit, the leanVM program and the leanPCS circuit prove and what they do not |
 | `lean/` | Row Z's relation and claim circuit in Clean (Lean 4): byte-level spec, circuit, soundness and completeness proofs, vector checks |
 | `leanvm/` | the Row Z claim as a leanISA program, run, proved and verified with leanVM's prover; `leanvm/formal` proves it sound against leanVM's formal specification (Lean 4) |
-| `leanpcs/` | the Row Z claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, and leanPCS's PIOP contract checking it on revm, with gas |
+| `leanpcs/` | the Row Z claim as a leanPCS proof frame: its circuit, a zero-knowledge proof by leanPCS's prover, and leanPCS's PIOP contract checking it on revm, with gas; in leanPCS's membership layout, on leanPCS as it is |
+| `leanpcs/deployable/` | the same in the layout a deployment would use: the key `ROWZ_PIOP ‖ acct_commit`, the signing hash as message. leanPCS takes only its membership layout, so this runs on leanPCS with a small patch (`leanpcs-52-byte-key.patch`) |
 | `crates/spending` | the prototype: wallet roots, Row M, Row Z, frame transactions as structure, a simulated chain |
 | `crates/core`, `ec`, `kem`, `per-payment` | unchanged copies of the ERC-8441 (schemeId 3) crates, used for the end-to-end migration test |
 | `vectors/spending/vectors.json` | Row M and Row Z vectors from `tools/gen_vectors.py`, which does not use `crates/` |
@@ -78,10 +80,16 @@ cd leanvm && cargo run --release
 cd leanvm/formal && lake build
 ```
 
-The leanPCS part pulls leanPCS (Rust) at a pinned revision of its `zk-with-basic-WHIR` branch:
+The leanPCS part pulls leanPCS (Rust) at a pinned revision of its `zk-with-basic-WHIR` branch.
+The prototype uses it as it is. The deployable form fetches the same revision and patches it
+first:
 
 ```bash
 cd leanpcs && cargo run --release
+```
+
+```bash
+cd leanpcs/deployable && ./vendor.sh && cargo run --release
 ```
 
 `crates/spending/tests/end_to_end.rs` runs the whole flow:
@@ -108,6 +116,8 @@ outsiders and to front-running.
   `leanpcs/` proves real claims in zero knowledge and `leanvm/` proves them without it, but the
   simulated chain verifies neither yet.
 - **`ROWZ_PIOP`**, the leanPCS PIOP contract's address in `leanpcs/`, is a placeholder too.
+  `leanpcs/deployable/` takes each vector's 40-byte `sighash` as the transaction's signing
+  hash, which it puts in place of the frame's zero message as EIP-8141 would.
 
 ## Related
 
