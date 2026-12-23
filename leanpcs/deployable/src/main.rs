@@ -35,7 +35,7 @@ use quotient::circuit::{Builder, Circuit, PUBLIC_WORDS, Src, WORD_BITS, public_w
 use quotient::opening::Commitment;
 use quotient::statement::{KEY_BYTES, MSG_AT, MSG_BYTES, RESOLVED_CLAIM_BYTES, Statement, key_of};
 use quotient::transcript::Proof;
-use quotient::v5z::circuit::HalfCircuit;
+use quotient::v5z::circuit::{HalfCircuit, pole_condition_holds};
 use quotient::v5z::index::Index;
 use quotient::v5z::verifier::{Openings, open, verify, verify_openings};
 use quotient::v5z::{prover, supported, table_vars};
@@ -281,6 +281,21 @@ fn main() -> ExitCode {
     check(
         rz.circuit.used_rows > 1 << (LOG_ROWS - 1),
         "2^18 is the smallest size that holds the rows",
+        &mut failures,
+    );
+    // What `Index::new` asserts of the wiring, shown: v5z's pole condition, and the condition leanPCS's Lean
+    // `WiringCheck5` states, the `b` correction's denominator a nonzero quadratic in α.
+    check(
+        pole_condition_holds(&half.sigma),
+        "the wiring meets v5z's pole condition",
+        &mut failures,
+    );
+    let quadratic = index.b_denominator().map(|c| c.0);
+    check(
+        quadratic != [0; 3],
+        &format!(
+            "the b correction's denominator is a nonzero quadratic in α: [c_0 + c_u c_v, c_1, c_2] = {quadratic:?}"
+        ),
         &mut failures,
     );
     println!(

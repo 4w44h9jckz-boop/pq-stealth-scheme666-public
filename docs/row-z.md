@@ -371,8 +371,16 @@ own, as here.
    membership circuit, on its previous PCS: knowledge soundness with no hypothesis, and zero
    knowledge over plain WHIR under one evaluated hypothesis (`WiringCheck5`). leanPCS states
    that its deployed v5d "rests on tests". `Index::new` asserts the pole condition that
-   soundness needs, and it holds for this circuit. `WiringCheck5` is evaluated for leanPCS's
-   own circuit only, not for this one.
+   soundness needs, and the condition `WiringCheck5` states: the `b` correction's denominator
+   is a nonzero quadratic in α. Both hold for Row Z's two circuits as leanPCS's Rust computes
+   them, and both programs print the quadratic. leanPCS's Lean theorems fix its membership
+   circuit (`WiringCheck5` is `wiringCheck5B hc5`), so they would need restating to cover
+   this one. One loose end: on the membership circuit at the pinned commit, the Rust's
+   quadratic (`c_1, c_2` = 1290193370108162130, 1043137373413828860) is not the one leanPCS's
+   Lean run published (5287901263603474502, 1088465089426765114). Both use the same field and
+   encoding. leanPCS's differential tests last ran against its Rust from before 2026-12-18,
+   so the Lean transcription and the Rust may have drifted; settling it needs leanPCS's Lean
+   build.
 3. leanPCS's code. Its README warns that it is unreviewed, and it is pinned at a branch head.
 4. The deployable form's patch to leanPCS, which leanPCS's authors have not seen, and the
    claim's resolution to the signing hash, which the program does in EIP-8141's place.
@@ -403,8 +411,10 @@ Next:
 
 1. Offer the 52-byte-key layout to leanPCS's authors, with the patch as an example, so that
    the deployable form runs on leanPCS as it is.
-2. Prove that the leanPCS circuit computes the relation (path 5, trust-base item 1), and
-   evaluate leanPCS's zero-knowledge hypothesis (`WiringCheck5`) on it.
+2. Prove that the leanPCS circuit computes the relation (path 5, trust-base item 1). Its
+   wiring meets `WiringCheck5`'s condition as leanPCS's Rust computes it. leanPCS's Lean
+   theorems would need restating for it, and the mismatch in path 5's trust-base item 2
+   settled.
 3. Compare the bytecode leanVM's verifier commits to with `bytecodeWords RowZVm.program`
    (trust-base item 2 of path 4).
 4. Put the verifier behind `native::VerifierId::ZkClaim` in the simulated chain, replacing
